@@ -1914,3 +1914,21 @@ body:not(:has(.tabbar)) .offline-pill { bottom: calc(18px + var(--safe-b)); }
 .gs-sheet #accForm .gs-card + .gs-card, .gs-sheet #cgForm .gs-card + .gs-card { margin-top: 12px; }
 .gs-sheet #accForm + .gs-card { margin-top: 12px; }
 #cgForm .gs-emoji { font-size: 28px; }
+/* Desktop: expense detail in two columns */
+@media (min-width: 900px) {
+    .xd-sheet { max-width: 900px; }
+    .xd-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+    .xd-grid > .xd-col:last-child { position: sticky; top: 0; }
+    .xd-grid .xd-top { margin-top: 4px; }
+    .xd-grid .xd-comments { margin-top: 16px; }
+    .acc-sheet { max-width: 860px; }
+    .acc-sheet .sheet-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
+    .acc-sheet .acc-hero, .acc-sheet .form-error { grid-column: 1 / -1; }
+    .acc-sheet #accForm { display: contents; }
+    .acc-sheet .gs-card + .gs-card, .acc-sheet #accForm + .gs-card { margin-top: 0 !important; }
+}
+@media (max-width: 899px) { .xd-col + .xd-col { margin-top: 4px; } }
+@media (min-width: 900px) {
+    .sheet.wide.xd-sheet { max-width: 920px; width: min(920px, calc(100vw - 48px)); }
+    .sheet.wide.acc-sheet { max-width: 820px; width: min(820px, calc(100vw - 48px)); }
+}

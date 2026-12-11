@@ -704,7 +704,7 @@ function viewAuth(mode, invite = null) {
 // ════════════════════════════════════════════════════════════
 function openAccount() {
     openSheet({
-        title: 'Account', cls: 'gs-sheet',
+        title: 'Account', cls: 'wide gs-sheet acc-sheet',
         body: `
         <div class="acc-hero">${av({ name: S.user.name, color: 0 }, 64)}<div><h3>${esc(S.user.name)}</h3><p>${esc(S.user.email)}</p>${S.user.isAdmin ? '<span class="badge primary">Administrator</span>' : ''}</div></div>
         <form id="accForm">
@@ -1803,8 +1803,8 @@ function openExpenseDetail(id) {
     const title = isT ? `${nameOf(e.payerId)} paid ${nameOf(e.shares[0]?.m, { cap: false })}` : e.title;
     const modeLabel = { equal: 'Split equally', amount: 'Split by exact amounts', percent: 'Split by percentage', shares: 'Split by shares' }[e.splitMode];
     openSheet({
-        title: isT ? 'Payment' : e.kind === 'income' ? 'Income' : 'Expense',
-        body: `
+        title: isT ? 'Payment' : e.kind === 'income' ? 'Income' : 'Expense', cls: 'wide xd-sheet',
+        body: `<div class="xd-grid"><div class="xd-col">
         <div class="xd-top">
             ${catTile(catKey)}
             <h3>${esc(title)}</h3>
@@ -1815,9 +1815,10 @@ function openExpenseDetail(id) {
         ${e.notes ? `<div class="xd-notes">${esc(e.notes)}</div>` : ''}
         ${e.receipt ? `<button type="button" class="xd-receipt" data-receipt aria-label="View receipt"><img src="${esc(receiptUrl(e))}" alt="Receipt for ${esc(e.title)}" loading="lazy"><span class="xd-receipt-tag">${icon('receipt')}Receipt</span></button>`
             : `<button type="button" class="rc-add rc-add-inline" data-attach>${icon('camera')}<span><strong>Attach a receipt</strong><small>Take a photo or choose one from your library</small></span></button><input type="file" id="xd-file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">`}
-        ${isT ? `<dl class="kv"><dt>From</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>To</dt><dd>${esc(nameOf(e.shares[0]?.m))}</dd>${e.title !== 'Payment' ? `<dt>Note</dt><dd>${esc(e.title)}</dd>` : ''}</dl>` : `
+        ${isT ? `<dl class="kv"><dt>From</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>To</dt><dd>${esc(nameOf(e.shares[0]?.m))}</dd>${e.title !== 'Payment' ? `<dt>Note</dt><dd>${esc(e.title)}</dd>` : ''}</dl></div><div class="xd-col">` : `
         ${e.subtotal != null ? `<dl class="kv"><dt>Subtotal</dt><dd class="num">${money(e.subtotal, e.origCurrency)}</dd>${e.tax ? `<dt>${esc(taxLabel(e.tax))}</dt><dd class="num">${money(e.tax.amount, e.origCurrency)}</dd>` : ''}${e.tip ? `<dt>${esc(tipLabel(e.tip))}</dt><dd class="num">${money(e.tip.amount, e.origCurrency)}</dd>` : ''}<dt><strong>Total</strong></dt><dd class="num"><strong>${money(e.origAmount, e.origCurrency)}</strong></dd></dl>` : ''}
         <dl class="kv"><dt>${e.kind === 'income' ? 'Received by' : 'Paid by'}</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>Category</dt><dd><span class="kv-cat" style="--tint:${cat.t}">${icon(cat.i)}${esc(cat.l)}</span></dd><dt>Split</dt><dd>${esc(modeLabel)}</dd></dl>
+        </div><div class="xd-col">
         <div class="eyebrow" style="margin:4px 0 6px">${e.kind === 'income' ? 'Who gets what' : 'Who owes what'}</div>
         <div class="xd-shares">${e.shares.map((s) => {
             const inp = e.splitInput.find((x) => x.m === s.m);
@@ -1830,7 +1831,7 @@ function openExpenseDetail(id) {
             <div class="xd-cm-head">${icon('chat')}<h4>Comments</h4><span class="count" id="cmCount">${e.comments || ''}</span></div>
             <div id="cmList" class="cm-list">${e.comments ? '<div class="cm-loading"><span class="spin"></span></div>' : '<p class="cm-empty">No comments yet. Ask a question or add a detail for the group.</p>'}</div>
             <form id="cmForm" class="cm-form"><textarea id="cmText" rows="1" maxlength="1000" placeholder="Write a comment…" aria-label="Write a comment"></textarea><button type="submit" class="icon-btn cm-send" aria-label="Send comment">${icon('send')}</button></form>
-        </section>`,
+        </section></div></div>`,
         foot: `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}Delete</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-edit>${icon('edit')}Edit</button>`,
         onMount(el, close) {
             $('[data-edit]', el).addEventListener('click', () => { close(); openExpenseEditor(e.id); });
