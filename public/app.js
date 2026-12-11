@@ -79,6 +79,9 @@ const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : 
 const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
 
 const I = {
+    calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+    percent: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+    coins: '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3"/>',
     scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 9h8M8 12h8M8 15h5"/>',
     camera: '<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
     receipt: '<path d="M6 2.5h12v19l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 7.5h6M9 11h6M9 14.5h4"/>',
@@ -181,6 +184,7 @@ function parseAmount(v) {
 const toMinor = (v, cur) => Math.round(parseAmount(v) * 10 ** digits(cur));
 const majorStr = (minor, cur) => (minor / 10 ** digits(cur)).toFixed(digits(cur));
 
+function isoDaysAgo(n) { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function todayISO() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1643,72 +1647,96 @@ function openExpenseEditor(id = null, preset = {}) {
     const memberChips = (sel, attr) => d.members.map((m) => `<button type="button" class="chip" data-${attr}="${esc(m.id)}" aria-pressed="${sel === m.id}">${av(m, 28)}${esc(m.isMe ? 'You' : m.name)}</button>`).join('');
 
     openSheet({
-        title, cls: 'wide',
-        body: `<form id="xf" novalidate autocomplete="off">
+        title, cls: 'wide xe-sheet',
+        body: `<form id="xf" class="xe" novalidate autocomplete="off">
             <div class="form-error" id="xErr"></div>
             <div class="segmented kind-row" role="group" aria-label="Type">
-                <button type="button" data-kind="expense" aria-pressed="${ed.kind === 'expense'}">Expense</button>
-                <button type="button" data-kind="income" aria-pressed="${ed.kind === 'income'}">Income</button>
-                <button type="button" data-kind="transfer" aria-pressed="${ed.kind === 'transfer'}">Payment</button>
+                <button type="button" data-kind="expense" aria-pressed="${ed.kind === 'expense'}">${icon('receipt')}Expense</button>
+                <button type="button" data-kind="income" aria-pressed="${ed.kind === 'income'}">${icon('download')}Income</button>
+                <button type="button" data-kind="transfer" aria-pressed="${ed.kind === 'transfer'}">${icon('right')}Payment</button>
             </div>
-            ${S.features?.scan ? `<button type="button" class="scan-btn ${ed.kind === 'transfer' ? 'hidden' : ''}" id="scanBtn">${icon('scan')}<span><strong>Scan a receipt</strong><small>Fill in the total, date and store from a photo</small></span></button>` : ''}
-            <div class="amount-box">
-                <select class="select cur" id="x-cur" aria-label="Currency">${CURRENCIES.map(([c]) => `<option value="${c}" ${c === ed.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>
-                <input id="x-amt" inputmode="decimal" placeholder="0.00" value="${esc(ed.amount)}" aria-label="Amount">
-            </div>
-            <div class="tax-row ${ed.taxOn ? 'on' : ''}" id="taxRow">
-                <label class="switch"><input type="checkbox" id="x-tax" ${ed.taxOn ? 'checked' : ''} aria-label="Add sales tax"><span></span></label>
-                <label for="x-tax" class="tax-lbl"><strong>Add sales tax</strong><span id="taxHint">${ed.taxOn ? 'The amount entered is before tax' : 'Off: the amount entered is the final total'}</span></label>
-                <div class="tax-controls">
-                    <select class="select tax-sel" id="x-taxreg" aria-label="Province">${Object.entries(TAXES).map(([k, t]) => `<option value="${k}" ${k === ed.taxRegion ? 'selected' : ''}>${k === 'custom' ? 'Custom rate…' : `${k} · ${t.d}`}</option>`).join('')}</select>
-                    <span class="tax-custom ${ed.taxRegion === 'custom' ? '' : 'hidden'}"><input class="input num" id="x-taxpct" inputmode="decimal" placeholder="0" value="${esc(ed.taxCustom)}" aria-label="Custom tax rate in percent"><span>%</span></span>
+
+            <section class="xe-hero" aria-label="Amount">
+                <div class="xe-head" id="nonTransfer">
+                    <span class="xe-tile" id="catTile" aria-hidden="true"></span>
+                    <label class="visually-hidden" for="x-title" id="titleLbl">${ed.kind === 'income' ? 'What was it?' : 'What was it for?'}</label>
+                    <input class="xe-title" id="x-title" maxlength="80" placeholder="${ed.kind === 'income' ? 'What was it?' : 'What was it for?'}" value="${esc(ed.title)}">
                 </div>
-            </div>
-            <div class="tax-row tip-row ${ed.tipOn ? 'on' : ''}" id="tipRow">
-                <label class="switch"><input type="checkbox" id="x-tip" ${ed.tipOn ? 'checked' : ''} aria-label="Add a tip"><span></span></label>
-                <label for="x-tip" class="tax-lbl"><strong>Add a tip</strong><span id="tipHint"></span></label>
-                <div class="tax-controls tip-controls">
-                    <div class="tip-chips" role="group" aria-label="Tip">
-                        ${TIP_PRESETS.map((v) => `<button type="button" class="chip" data-tipopt="${v}">${v}%</button>`).join('')}
-                        <button type="button" class="chip" data-tipopt="custom">Other %</button>
-                        <button type="button" class="chip" data-tipopt="fixed">Amount</button>
+                <div class="amount-box">
+                    <select class="select cur" id="x-cur" aria-label="Currency">${CURRENCIES.map(([c]) => `<option value="${c}" ${c === ed.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>
+                    <input id="x-amt" inputmode="decimal" placeholder="0.00" value="${esc(ed.amount)}" aria-label="Amount">
+                </div>
+                <div class="fx-row hidden" id="fxRow"><span>1 <strong id="fxFrom"></strong> =</span><input class="input num" id="x-rate" inputmode="decimal" placeholder="Rate" value="${esc(ed.rate)}" aria-label="Exchange rate"><span><strong>${gcur}</strong></span><span id="fxOut" class="num" style="margin-left:auto"></span></div>
+                <div class="xe-addons" id="addons" role="group" aria-label="Extras">
+                    ${S.features?.scan ? `<button type="button" class="addon addon-scan" id="scanBtn">${icon('scan')}<span>Scan receipt</span></button>` : ''}
+                    <label class="addon" id="taxChip"><input type="checkbox" id="x-tax" class="visually-hidden" ${ed.taxOn ? 'checked' : ''}>${icon('percent')}<span id="taxChipLbl">Sales tax</span></label>
+                    <label class="addon" id="tipChip"><input type="checkbox" id="x-tip" class="visually-hidden" ${ed.tipOn ? 'checked' : ''}>${icon('coins')}<span id="tipChipLbl">Tip</span></label>
+                </div>
+                <div class="xe-panel" id="taxRow">
+                    <div class="xe-panel-head"><strong>Sales tax</strong><span id="taxHint"></span></div>
+                    <div class="tax-controls">
+                        <select class="select tax-sel" id="x-taxreg" aria-label="Province">${Object.entries(TAXES).map(([k, t]) => `<option value="${k}" ${k === ed.taxRegion ? 'selected' : ''}>${k === 'custom' ? 'Custom rate…' : `${t.l} · ${t.d}`}</option>`).join('')}</select>
+                        <span class="tax-custom ${ed.taxRegion === 'custom' ? '' : 'hidden'}"><input class="input num" id="x-taxpct" inputmode="decimal" placeholder="0" value="${esc(ed.taxCustom)}" aria-label="Custom tax rate in percent"><span>%</span></span>
                     </div>
-                    <span class="tax-custom hidden" id="tipPctWrap"><input class="input num" id="x-tippct" inputmode="decimal" placeholder="0" value="${esc(ed.tipPct)}" aria-label="Tip percent"><span>%</span></span>
-                    <span class="tax-custom hidden" id="tipFixedWrap"><input class="input num" id="x-tipfixed" inputmode="decimal" placeholder="0.00" value="${esc(ed.tipFixed)}" aria-label="Tip amount"><span id="tipCur">${esc(ed.currency)}</span></span>
-                    <label class="tip-after hidden" id="tipAfterWrap"><span class="check"><input type="checkbox" id="x-tipafter" ${ed.tipAfterTax ? 'checked' : ''}>${icon('check')}</span>Tip on the total after tax</label>
                 </div>
-            </div>
-            <div class="gross-sum num" id="taxSum"></div>
-            <div class="fx-row hidden" id="fxRow"><span>1 <strong id="fxFrom"></strong> =</span><input class="input num" id="x-rate" inputmode="decimal" placeholder="Rate" value="${esc(ed.rate)}" aria-label="Exchange rate"><span><strong>${gcur}</strong></span><span id="fxOut" class="num" style="margin-left:auto"></span></div>
-            <div id="nonTransfer">
-                <div class="field"><label for="x-title">${ed.kind === 'income' ? 'What was it?' : 'What was it for?'}</label><input class="input" id="x-title" maxlength="80" placeholder="e.g. Groceries, Dinner at Nonna's, Uber" value="${esc(ed.title)}"></div>
-                <div class="cat-scroll" id="catScroll" role="group" aria-label="Category">${Object.entries(CATS).filter(([k]) => k !== 'transfer').map(([k, c]) => `<button type="button" class="chip cat-chip" style="--tint:${c.t}" data-cat="${k}" aria-pressed="${ed.category === k}">${icon(c.i)}${c.l}</button>`).join('')}</div>
-            </div>
-            <div class="field"><label id="payerLbl">${ed.kind === 'income' ? 'Received by' : ed.kind === 'transfer' ? 'From' : 'Paid by'}</label><div class="payer-grid" id="payerGrid">${memberChips(ed.payerId, 'payer')}</div></div>
-            <div class="field ${ed.kind === 'transfer' ? '' : 'hidden'}" id="toField"><label>To</label><div class="payer-grid" id="toGrid">${memberChips(ed.toId, 'to')}</div></div>
-            <div class="row-2">
-                <div class="field"><label for="x-date">Date</label><input class="input" type="date" id="x-date" value="${esc(ed.date)}" max="2100-12-31"></div>
-                <div class="field" id="noteF"><label for="x-notes">Note <span class="muted" style="font-weight:500">(optional)</span></label><input class="input" id="x-notes" maxlength="500" value="${esc(ed.kind === 'transfer' ? ed.title : ed.notes)}" placeholder="${ed.kind === 'transfer' ? 'e.g. e-Transfer, cash' : 'Add details'}"></div>
-            </div>
-            <div class="field receipt-field" id="receiptF">
-                <label>Receipt <span class="muted" style="font-weight:500">(optional)</span></label>
-                <div id="rcBox"></div>
+                <div class="xe-panel" id="tipRow">
+                    <div class="xe-panel-head"><strong>Tip</strong><span id="tipHint"></span></div>
+                    <div class="tip-controls">
+                        <div class="tip-chips" role="group" aria-label="Tip">
+                            ${TIP_PRESETS.map((v) => `<button type="button" class="tip-opt" data-tipopt="${v}">${v}%</button>`).join('')}
+                            <button type="button" class="tip-opt" data-tipopt="custom">Other</button>
+                            <button type="button" class="tip-opt" data-tipopt="fixed">$</button>
+                        </div>
+                        <span class="tax-custom hidden" id="tipPctWrap"><input class="input num" id="x-tippct" inputmode="decimal" placeholder="0" value="${esc(ed.tipPct)}" aria-label="Tip percent"><span>%</span></span>
+                        <span class="tax-custom hidden" id="tipFixedWrap"><input class="input num" id="x-tipfixed" inputmode="decimal" placeholder="0.00" value="${esc(ed.tipFixed)}" aria-label="Tip amount"><span id="tipCur">${esc(ed.currency)}</span></span>
+                        <label class="tip-after hidden" id="tipAfterWrap"><span class="check"><input type="checkbox" id="x-tipafter" ${ed.tipAfterTax ? 'checked' : ''}>${icon('check')}</span>Calculate on the total after tax</label>
+                    </div>
+                </div>
+                <div class="xe-breakdown num" id="taxSum"></div>
                 <div class="scan-status hidden" id="scanStatus" role="status" aria-live="polite"></div>
-                <input type="file" id="x-receipt" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
-            </div>
-            <div id="splitSection" class="${ed.kind === 'transfer' ? 'hidden' : ''}">
-                <div class="split-head"><span class="label">${ed.kind === 'income' ? 'Shared with' : 'Split'}</span><button type="button" class="btn btn-ghost btn-sm" id="allNone">Select all</button></div>
-                <div class="segmented" role="group" aria-label="Split mode" style="margin-bottom:10px">
+            </section>
+
+            <section class="xe-sec" id="catSection">
+                <div class="xe-label">Category</div>
+                <div class="cat-scroll" id="catScroll" role="group" aria-label="Category">${Object.entries(CATS).filter(([k]) => k !== 'transfer').map(([k, c]) => `<button type="button" class="chip cat-chip" style="--tint:${c.t}" data-cat="${k}" aria-pressed="${ed.category === k}">${icon(c.i)}${c.l}</button>`).join('')}</div>
+            </section>
+
+            <section class="xe-sec" id="payerSection">
+                <div class="xe-label" id="payerLbl">${ed.kind === 'income' ? 'Received by' : ed.kind === 'transfer' ? 'From' : 'Paid by'}</div>
+                <div class="payer-grid" id="payerGrid">${memberChips(ed.payerId, 'payer')}</div>
+                <div class="${ed.kind === 'transfer' ? '' : 'hidden'}" id="toField">
+                    <div class="xe-label" style="margin-top:14px">To</div>
+                    <div class="payer-grid" id="toGrid">${memberChips(ed.toId, 'to')}</div>
+                </div>
+            </section>
+
+            <section class="xe-sec ${ed.kind === 'transfer' ? 'hidden' : ''}" id="splitSection">
+                <div class="split-head"><span class="xe-label">${ed.kind === 'income' ? 'Shared with' : 'Split'}</span><button type="button" class="btn btn-ghost btn-sm" id="allNone">Select all</button></div>
+                <div class="segmented seg-sm" role="group" aria-label="Split mode">
                     <button type="button" data-mode="equal" aria-pressed="${ed.mode === 'equal'}">Equally</button>
                     <button type="button" data-mode="amount" aria-pressed="${ed.mode === 'amount'}">Amounts</button>
-                    <button type="button" data-mode="percent" aria-pressed="${ed.mode === 'percent'}">%</button>
+                    <button type="button" data-mode="percent" aria-pressed="${ed.mode === 'percent'}">Percent</button>
                     <button type="button" data-mode="shares" aria-pressed="${ed.mode === 'shares'}">Shares</button>
                 </div>
                 <div class="split-list" id="splitList"></div>
                 <div class="split-foot" id="splitFoot"></div>
-            </div>
+            </section>
+
+            <section class="xe-sec" id="detailsSection">
+                <div class="xe-label">Details</div>
+                <div class="xe-details">
+                    <label class="xe-line xe-date-line" for="x-date">${icon('calendar')}<span class="xe-line-lbl">Date</span>
+                        <span class="xe-date-quick" id="dateQuick"><button type="button" data-dq="0">Today</button><button type="button" data-dq="1">Yesterday</button></span>
+                        <input class="xe-date" type="date" id="x-date" value="${esc(ed.date)}" max="2100-12-31"></label>
+                    <label class="xe-line" for="x-notes" id="noteF">${icon('edit')}<span class="xe-line-lbl">Note</span><input class="xe-note" id="x-notes" maxlength="500" value="${esc(ed.kind === 'transfer' ? ed.title : ed.notes)}" placeholder="${ed.kind === 'transfer' ? 'e.g. e-Transfer, cash' : 'Optional'}"></label>
+                </div>
+                <div class="receipt-field" id="receiptF">
+                    <div id="rcBox"></div>
+                    <input type="file" id="x-receipt" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
+                </div>
+            </section>
         </form>`,
-        foot: `${id ? `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}<span class="hide-sm">Delete</span></button>` : ''}<span class="spacer"></span><button type="button" class="btn btn-secondary hide-sm" data-close>Cancel</button><button type="submit" form="xf" class="btn btn-primary btn-lg">${id ? 'Save changes' : ed.kind === 'transfer' ? 'Record payment' : 'Add'}</button>`,
+        foot: `${id ? `<button type="button" class="icon-btn danger-icon" data-del aria-label="Delete">${icon('trash')}</button>` : ''}<div class="xe-foot-sum" id="footSum"></div><button type="button" class="btn btn-secondary hide-sm" data-close>Cancel</button><button type="submit" form="xf" class="btn btn-primary btn-lg xe-submit">${id ? 'Save' : ed.kind === 'transfer' ? 'Record payment' : 'Add expense'}</button>`,
         onMount(el, close) {
             const amtIn = $('#x-amt', el); const curSel = $('#x-cur', el); const rateIn = $('#x-rate', el);
             const titleIn = $('#x-title', el);
@@ -1748,11 +1776,20 @@ function openExpenseEditor(id = null, preset = {}) {
                 return Math.round((g / 10 ** digits(ed.currency)) * r * 10 ** digits(gcur));
             };
             const updateTax = () => {
+                const isT = ed.kind === 'transfer';
                 const row = $('#taxRow', el);
-                row.classList.toggle('hidden', ed.kind === 'transfer');
+                row.classList.toggle('hidden', isT);
                 row.classList.toggle('on', ed.taxOn);
+                $('#addons', el).classList.toggle('hidden', isT);
+                $('#taxChip', el).classList.toggle('on', ed.taxOn);
+                $('#tipChip', el).classList.toggle('on', ed.tipOn);
+                $('#taxChipLbl', el).textContent = ed.taxOn ? (ed.taxRegion === 'custom' ? `Tax ${parseAmount(ed.taxCustom) || 0}%` : `Tax · ${ed.taxRegion}`) : 'Sales tax';
+                $('#tipChipLbl', el).textContent = ed.tipOn ? (ed.tipKind === 'fixed' ? 'Tip · amount' : `Tip · ${parseAmount(ed.tipPct) || 0}%`) : 'Tip';
+                const cat = catOf(ed.category);
+                const tile = $('#catTile', el);
+                if (tile.dataset.cat !== ed.category) { tile.dataset.cat = ed.category; tile.style.setProperty('--tint', cat.t); tile.innerHTML = icon(cat.i); }
                 $('.tax-custom', el).classList.toggle('hidden', ed.taxRegion !== 'custom');
-                $('#taxHint', el).textContent = ed.taxOn ? 'The amount entered is before tax' : 'Off: the amount entered is the final total';
+                $('#taxHint', el).textContent = 'Enter the amount before tax';
                 const sub = subtotalMinor(); const parts = curParts();
                 // tip row
                 const tipRow = $('#tipRow', el);
@@ -1764,18 +1801,19 @@ function openExpenseEditor(id = null, preset = {}) {
                 $('#tipFixedWrap', el).classList.toggle('hidden', !(ed.tipOn && sel === 'fixed'));
                 $('#tipCur', el).textContent = ed.currency;
                 $('#tipAfterWrap', el).classList.toggle('hidden', !(ed.tipOn && ed.tipKind === 'pct' && parts));
-                $('#tipHint', el).textContent = ed.tipOn ? (ed.tipKind === 'fixed' ? 'Fixed amount, shared in proportion to the bill' : (ed.tipAfterTax && parts ? 'Calculated on the total after tax' : 'Calculated on the amount before tax')) : 'Off';
+                $('#tipHint', el).textContent = ed.tipKind === 'fixed' ? 'Fixed amount, shared in proportion' : (ed.tipAfterTax && parts ? 'On the total after tax' : 'On the amount before tax');
                 // combined summary
                 const withTax = sub != null && parts ? sub + taxAmount(sub, parts) : sub;
                 const tip = tipMinor(sub, withTax);
                 const bits = [];
-                if (sub && (parts || tip)) {
-                    bits.push(`<span>${money(sub, ed.currency)}</span>`);
-                    if (parts) bits.push(`<span class="muted">+ ${money(taxAmount(sub, parts), ed.currency)} tax</span>`);
-                    if (tip) bits.push(`<span class="muted">+ ${money(tip, ed.currency)} tip</span>`);
-                    bits.push(`<strong>= ${money(withTax + tip, ed.currency)}</strong>`);
-                } else if (ed.taxOn && ed.taxRegion === 'custom' && !parts) bits.push('<span class="muted">Enter the tax rate</span>');
-                else if (tipActive() && sub && !tip) bits.push('<span class="muted">Enter the tip</span>');
+                const line = (l, v, cls = '') => `<div class="bd-row ${cls}"><span>${l}</span><span>${v}</span></div>`;
+                if (!isT && sub && (parts || tip)) {
+                    bits.push(line('Subtotal', money(sub, ed.currency)));
+                    if (parts) bits.push(line(esc(ed.taxRegion === 'custom' ? `Tax ${pctStr(parts[0])}` : TAXES[ed.taxRegion].d), money(taxAmount(sub, parts), ed.currency)));
+                    if (tip) bits.push(line(ed.tipKind === 'fixed' ? 'Tip' : `Tip ${parseAmount(ed.tipPct)}%`, money(tip, ed.currency)));
+                    bits.push(line('Total', money(withTax + tip, ed.currency), 'total'));
+                } else if (!isT && ed.taxOn && ed.taxRegion === 'custom' && !parts) bits.push('<div class="bd-note">Enter the tax rate</div>');
+                else if (!isT && tipActive() && sub && !tip) bits.push('<div class="bd-note">Enter the tip</div>');
                 $('#taxSum', el).innerHTML = bits.join('');
             };
 
@@ -1841,6 +1879,11 @@ function openExpenseEditor(id = null, preset = {}) {
                 else if (ed.mode === 'shares') { const sum = d.members.filter((m) => ed.included.has(m.id)).reduce((a, m) => a + (parseAmount(ed.values[m.id] ?? '1') || 0), 0); left = `${sum} share${sum === 1 ? '' : 's'} total`; }
                 $('#splitFoot', el).innerHTML = `<span class="muted">${ed.mode === 'equal' || ed.mode === 'shares' ? left : (total ? `Total ${money(total, gcur)}${grossMinor() !== subtotalMinor() ? ' incl. tax/tip' : ''}` : '')}</span><span>${ed.mode === 'percent' || ed.mode === 'amount' ? p.msg : ''}</span>`;
                 $('#allNone', el).textContent = ed.included.size === d.members.length ? 'Select none' : 'Select all';
+                const mineShare = ed.kind === 'transfer' ? null : p.shares[d.meId];
+                $('#footSum', el).innerHTML = total
+                    ? `<span class="fs-total num">${money(total, gcur)}</span><span class="fs-sub">${ed.kind === 'transfer' ? 'Payment' : mineShare != null ? `Your share ${money(mineShare, gcur)}` : 'You are not included'}</span>`
+                    : `<span class="fs-sub">${ed.kind === 'transfer' ? 'Enter the amount paid' : 'Enter an amount'}</span>`;
+                $$('[data-dq]', el).forEach((b) => b.setAttribute('aria-pressed', String(ed.date === isoDaysAgo(+b.dataset.dq))));
                 updateFx();
                 updateTax();
             };
@@ -1865,7 +1908,8 @@ function openExpenseEditor(id = null, preset = {}) {
                 $$('[data-kind]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === k));
                 $('#nonTransfer', el).classList.toggle('hidden', k === 'transfer');
                 $('#splitSection', el).classList.toggle('hidden', k === 'transfer');
-                $('#scanBtn', el)?.classList.toggle('hidden', k === 'transfer');
+                $('#catSection', el).classList.toggle('hidden', k === 'transfer');
+                $('#x-title', el).placeholder = k === 'income' ? 'What was it?' : 'What was it for?';
                 $('#toField', el).classList.toggle('hidden', k !== 'transfer');
                 $('#payerLbl', el).textContent = k === 'income' ? 'Received by' : k === 'transfer' ? 'From' : 'Paid by';
                 $('#x-notes', el).placeholder = k === 'transfer' ? 'e.g. e-Transfer, cash' : 'Add details';
@@ -1875,7 +1919,7 @@ function openExpenseEditor(id = null, preset = {}) {
                     $$('[data-to]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.to === ed.toId));
                 }
                 const sb = $('.sheet-foot .btn-primary', el);
-                if (!id) { sb.textContent = k === 'transfer' ? 'Record payment' : 'Add'; $('.sheet-head h2', el).textContent = k === 'transfer' ? 'Record a payment' : k === 'income' ? 'Add income' : 'Add expense'; }
+                if (!id) { sb.textContent = k === 'transfer' ? 'Record payment' : k === 'income' ? 'Add income' : 'Add expense'; $('.sheet-head h2', el).textContent = k === 'transfer' ? 'Record a payment' : k === 'income' ? 'Add income' : 'Add expense'; }
             };
 
             el.addEventListener('click', (e) => {
@@ -1992,7 +2036,12 @@ function openExpenseEditor(id = null, preset = {}) {
                 } catch (ex) { setStatus(`${icon('alert')}<span>${esc(ex.message)}</span>`, 'warn'); }
             };
             rcInput.addEventListener('change', () => { const f = rcInput.files[0]; if (f) handlePhoto(f, { scan: rcInput.dataset.scan === '1' }); rcInput.dataset.scan = ''; });
-            $('#x-date', el).addEventListener('change', () => { ed.dateTouched = true; });
+            $('#x-date', el).addEventListener('change', (e) => { ed.dateTouched = true; ed.date = e.target.value; updatePreview(); });
+            $('#dateQuick', el).addEventListener('click', (e) => {
+                const b = e.target.closest('[data-dq]'); if (!b) return;
+                e.preventDefault();
+                ed.date = isoDaysAgo(+b.dataset.dq); ed.dateTouched = true; $('#x-date', el).value = ed.date; updatePreview();
+            });
             const scanBtn = $('#scanBtn', el);
             if (scanBtn) scanBtn.addEventListener('click', () => { rcInput.value = ''; rcInput.dataset.scan = '1'; rcInput.click(); });
             $('#x-tip', el).addEventListener('change', (e) => { ed.tipOn = e.target.checked; updatePreview(); });
