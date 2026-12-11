@@ -1,0 +1,19 @@
+# Cloudflare Tunnel: public HTTPS at splitcount.rawrben.ca without opening ports.
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
+# One-time setup (Cloudflare dashboard → Zero Trust → Networks → Tunnels → Create tunnel, type cloudflared):
+#   1. Name it "splitcount" and copy the token into .env as CLOUDFLARE_TUNNEL_TOKEN.
+#   2. Public hostname: splitcount.rawrben.ca  →  Service: HTTP  →  URL: app:8097
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.4
+    container_name: splitcount_tunnel
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      app: { condition: service_healthy }
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    networks: [splitcount]

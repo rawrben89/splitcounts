@@ -1,0 +1,44 @@
+# SplitCount
+
+Split shared expenses with friends: accounts, invite links, live shared groups.
+
+- **Server:** `server.js`, Node 22 with zero dependencies (`node:http`, `node:sqlite`, scrypt password hashing). Data is stored in `/data/splitcount.db`.
+- **Client:** `public/`, a vanilla-JS single-page app with no build step. A strict CSP is in place (no inline scripts).
+- **`index.html` (repo root):** the GitHub Pages hand-off. It forwards visitors of the old static app to `https://splitcount.rawrben.ca/`. It also passes along any groups saved in their browser, so they can import them after logging in.
+
+## Features
+
+- Accounts (email + password). An account is required to join a group.
+- Invite links (`/join/<code>`). A new member either picks an existing participant name, so expenses already recorded for them carry over, or joins as a new person. The owner can reset the link.
+- Participants can exist without an account and claim their name later.
+- Expenses, income and payments. Splits can be equal, exact amounts, percentages or shares, with exact rounding to the cent.
+- An expense can use another currency with an exchange rate. The group currency locks once expenses exist.
+- Optional Canadian sales tax per expense (QC GST+QST, ON HST, BC/MB/SK GST+PST, Atlantic HST, GST-only regions, or a custom rate). Each part is rounded like on a receipt.
+- Balances, with simplified debts or pairwise debts. One-tap "Mark as paid" and "Remind".
+- Stats (by category, by month, paid vs. share), an activity feed, and undo after a delete.
+- Live updates via Server-Sent Events. CSV export.
+- Dark mode, installable as a PWA, mobile-first layout.
+
+## Run
+
+```sh
+cp .env.example .env
+docker compose up -d --build                     # http://127.0.0.1:8097
+```
+
+Dev without Docker: `DATA_DIR=./data node server.js`
+
+## Publish at splitcount.rawrben.ca (Cloudflare Tunnel)
+
+1. Cloudflare dashboard → Zero Trust → Networks → Tunnels → **Create a tunnel** (cloudflared), named `splitcount`.
+2. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN=`.
+3. Add a public hostname: `splitcount.rawrben.ca` → Service **HTTP** → `app:8097`.
+4. Start it: `docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build`
+
+Session cookies get `Secure` automatically when a request arrives over HTTPS through Cloudflare (`cf-visitor`) or a proxy (`X-Forwarded-Proto`).
+
+## Backup
+
+```sh
+docker run --rm -v splitcount_data:/data -v "$PWD":/b alpine cp /data/splitcount.db /b/splitcount-backup.db
+```

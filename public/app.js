@@ -1,0 +1,1987 @@
+'use strict';
+/* SplitCount client: vanilla JS single-page app (no build step, CSP-friendly: no inline handlers). */
+
+// ════════════════════════════════════════════════════════════
+//  Constants
+// ════════════════════════════════════════════════════════════
+const COLORS = ['#5145E5', '#E5487D', '#0A9B6B', '#E08A00', '#2F7DE1', '#8B45E0', '#D9383E', '#0F9AA8', '#EA6A1F', '#5E9E12', '#0891B2', '#C2399E'];
+
+const CATS = {
+    food:          { i: 'c_food',      l: 'Restaurants',   t: '#EA580C' },
+    groceries:     { i: 'c_cart',      l: 'Groceries',     t: '#16A34A' },
+    drinks:        { i: 'c_drinks',    l: 'Drinks',        t: '#D97706' },
+    transport:     { i: 'c_car',       l: 'Transport',     t: '#2563EB' },
+    fuel:          { i: 'c_fuel',      l: 'Fuel',          t: '#DC2626' },
+    lodging:       { i: 'c_bed',       l: 'Accommodation', t: '#7C3AED' },
+    housing:       { i: 'c_home',      l: 'Rent',          t: '#9333EA' },
+    utilities:     { i: 'c_zap',       l: 'Utilities',     t: '#CA8A04' },
+    entertainment: { i: 'c_ticket',    l: 'Entertainment', t: '#DB2777' },
+    shopping:      { i: 'c_bag',       l: 'Shopping',      t: '#C026D3' },
+    travel:        { i: 'c_plane',     l: 'Flights',       t: '#0284C7' },
+    health:        { i: 'c_heart',     l: 'Health',        t: '#E11D48' },
+    gifts:         { i: 'c_gift',      l: 'Gifts',         t: '#F43F5E' },
+    fees:          { i: 'c_receipt',   l: 'Fees & tips',   t: '#64748B' },
+    other:         { i: 'c_box',       l: 'Other',         t: '#78716C' },
+    transfer:      { i: 'c_transfer',  l: 'Payment',       t: '#059669' },
+};
+const CAT_KEYWORDS = {
+    food: 'restaurant dinner lunch breakfast brunch pizza sushi burger cafe café coffee meal food takeout take-out bbq ramen tacos bakery brunch dessert',
+    groceries: 'grocery groceries supermarket market costco walmart aldi lidl safeway trader whole foods tesco loblaws',
+    drinks: 'bar beer beers drinks wine pub cocktail cocktails club',
+    transport: 'uber lyft taxi cab bus train metro subway parking toll ferry tram transit ride car rental',
+    fuel: 'gas fuel petrol diesel charging',
+    lodging: 'hotel airbnb hostel motel accommodation cabin resort lodge vrbo booking',
+    housing: 'rent mortgage deposit',
+    utilities: 'electric electricity water internet wifi phone utilities hydro heating bill',
+    entertainment: 'movie movies cinema concert tickets ticket museum show game netflix spotify ski lift park bowling karaoke',
+    shopping: 'shopping clothes amazon store mall',
+    travel: 'flight flights airline plane airport visa',
+    health: 'pharmacy doctor medicine hospital dentist',
+    gifts: 'gift present birthday',
+    fees: 'fee fees tip tips insurance tax commission',
+};
+const CAT_INDEX = Object.entries(CAT_KEYWORDS).flatMap(([k, words]) => words.split(' ').map((w) => [w, k]));
+
+const CURRENCIES = [
+    ['USD', 'US Dollar'], ['EUR', 'Euro'], ['GBP', 'British Pound'], ['CAD', 'Canadian Dollar'], ['AUD', 'Australian Dollar'],
+    ['NZD', 'New Zealand Dollar'], ['JPY', 'Japanese Yen'], ['CNY', 'Chinese Yuan'], ['HKD', 'Hong Kong Dollar'], ['SGD', 'Singapore Dollar'],
+    ['INR', 'Indian Rupee'], ['KRW', 'South Korean Won'], ['CHF', 'Swiss Franc'], ['SEK', 'Swedish Krona'], ['NOK', 'Norwegian Krone'],
+    ['DKK', 'Danish Krone'], ['PLN', 'Polish Złoty'], ['CZK', 'Czech Koruna'], ['HUF', 'Hungarian Forint'], ['MXN', 'Mexican Peso'],
+    ['BRL', 'Brazilian Real'], ['ARS', 'Argentine Peso'], ['CLP', 'Chilean Peso'], ['COP', 'Colombian Peso'], ['PEN', 'Peruvian Sol'],
+    ['ZAR', 'South African Rand'], ['TRY', 'Turkish Lira'], ['AED', 'UAE Dirham'], ['SAR', 'Saudi Riyal'], ['ILS', 'Israeli Shekel'],
+    ['THB', 'Thai Baht'], ['VND', 'Vietnamese Dong'], ['IDR', 'Indonesian Rupiah'], ['MYR', 'Malaysian Ringgit'], ['PHP', 'Philippine Peso'],
+    ['TWD', 'Taiwan Dollar'], ['ISK', 'Icelandic Króna'], ['EGP', 'Egyptian Pound'], ['MAD', 'Moroccan Dirham'], ['NGN', 'Nigerian Naira'], ['KES', 'Kenyan Shilling'],
+];
+// Canadian sales tax (2026). Parts are rounded separately, like on a receipt.
+const TAXES = {
+    QC: { l: 'Québec', d: 'GST 5% + QST 9.975%', p: [0.05, 0.09975] },
+    ON: { l: 'Ontario', d: 'HST 13%', p: [0.13] },
+    BC: { l: 'British Columbia', d: 'GST 5% + PST 7%', p: [0.05, 0.07] },
+    AB: { l: 'Alberta', d: 'GST 5%', p: [0.05] },
+    MB: { l: 'Manitoba', d: 'GST 5% + RST 7%', p: [0.05, 0.07] },
+    SK: { l: 'Saskatchewan', d: 'GST 5% + PST 6%', p: [0.05, 0.06] },
+    NS: { l: 'Nova Scotia', d: 'HST 14%', p: [0.14] },
+    NB: { l: 'New Brunswick', d: 'HST 15%', p: [0.15] },
+    NL: { l: 'Newfoundland & Labrador', d: 'HST 15%', p: [0.15] },
+    PE: { l: 'Prince Edward Island', d: 'HST 15%', p: [0.15] },
+    YT: { l: 'Yukon', d: 'GST 5%', p: [0.05] },
+    NT: { l: 'Northwest Territories', d: 'GST 5%', p: [0.05] },
+    NU: { l: 'Nunavut', d: 'GST 5%', p: [0.05] },
+    custom: { l: 'Custom rate', d: '', p: null },
+};
+const pctStr = (r) => `${Math.round(r * 100000) / 1000}%`;
+const taxParts = (region, customPct) => region === 'custom' ? (parseAmount(customPct) > 0 ? [Math.round(parseAmount(customPct) * 1000) / 100000] : null) : TAXES[region]?.p || null;
+const taxAmount = (subtotal, parts) => parts.reduce((t, r) => t + Math.round(subtotal * r), 0);
+const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : `${tax.region} · ${TAXES[tax.region]?.d || pctStr(tax.rate)}`;
+
+const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
+
+const I = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    x: '<path d="M18 6L6 18M6 6l12 12"/>',
+    right: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+    scale: '<path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3.5 3.5 0 0 0 6 0L5 7zM19 7l-3 7a3.5 3.5 0 0 0 6 0l-3-7z"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M8 17V11M13 17V7M18 17v-4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M22 21a7 7 0 0 0-4-6.3"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M17.9 17.9A10 10 0 0 1 12 19c-6.5 0-10-7-10-7a18 18 0 0 1 4.1-5M9.9 5.2A9 9 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-2.2 3.2M14.1 14.2a3 3 0 1 1-4.2-4.2M2 2l20 20"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+    upload: '<path d="M12 21V9M7 14l5-5 5 5M5 3h14"/>',
+    trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/>',
+    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
+    send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+    refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12A9 9 0 0 1 18.5 5.8L21 8M21 3v5h-5M3 21v-5h5"/>',
+    share: '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13"/>',
+    minus: '<path d="M5 12h14"/>',
+    door: '<path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l-5-5 5-5M5 12h11"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+    sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    wifiOff: '<path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.7M10.7 5.1A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 5.2-2.8M17.4 12.4A10 10 0 0 1 19 12.9M12 20h.01"/>',
+    alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
+    userMinus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11h6"/>',
+    up: '<path d="M7 17 17 7M8 7h9v9"/>',
+    down: '<path d="M17 7 7 17M16 17H7V8"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+    filter: '<path d="M3 5h18M6 12h12M10 19h4"/>',
+    c_food: '<path d="M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7"/>',
+    c_cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h2l2.7 12.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L22 7H5.1"/>',
+    c_drinks: '<path d="M17 11h1a3 3 0 0 1 0 6h-1M9 12v6M13 12v6M5 8v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8M5 8a2.5 2.5 0 0 1 .5-5c.8 0 1.5.5 2.5.5S9.5 2 11 2s2 1.5 3 1.5 1.7-.5 2.5-.5a2.5 2.5 0 0 1 .5 5z"/>',
+    c_car: '<path d="M19 17h2a1 1 0 0 0 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3A2.5 2.5 0 0 0 12 7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4a1 1 0 0 0 1 1h2M9 17h6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>',
+    c_fuel: '<path d="M3 22h12M4 9h10M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.8a2 2 0 0 0-.6-1.4L18 5"/>',
+    c_bed: '<path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/>',
+    c_home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    c_zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+    c_ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2zM13 5v2M13 17v2M13 11v2"/>',
+    c_bag: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/>',
+    c_plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+    c_heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/><path d="M3.2 12h4.3l1.5-3 3 6 1.5-3h7.3"/>',
+    c_gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+    c_receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    c_box: '<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="M3.3 7 12 12l8.7-5M12 22V12M7.5 4.2l9 5.2"/>',
+    c_transfer: '<path d="M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/>',
+};
+const catOf = (key) => CATS[key] || CATS.other;
+const catTile = (key, cls = 'x-ic') => { const c = catOf(key); return `<span class="${cls}" style="--tint:${c.t}">${icon(c.i)}</span>`; };
+const illo = (name, tone = '') => `<div class="art ${tone}"><span class="art-ring"></span>${icon(name)}</div>`;
+// Soft colour for a group's emoji tile, stable per group.
+const G_TINTS = ['#6D5DF6', '#E5487D', '#0EA5E9', '#10B981', '#F59E0B', '#8B5CF6', '#EF4444', '#14B8A6', '#F97316', '#84CC16'];
+const gTint = (seed) => { let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return G_TINTS[h % G_TINTS.length]; };
+const icon = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+
+// ════════════════════════════════════════════════════════════
+//  Utilities
+// ════════════════════════════════════════════════════════════
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+const digitsCache = {};
+function digits(cur) {
+    if (!(cur in digitsCache)) {
+        try { digitsCache[cur] = new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; }
+        catch { digitsCache[cur] = 2; }
+    }
+    return digitsCache[cur];
+}
+const fmtCache = {};
+function money(minor, cur, { abs = false, sign = false } = {}) {
+    const key = cur;
+    if (!fmtCache[key]) fmtCache[key] = new Intl.NumberFormat(undefined, { style: 'currency', currency: cur });
+    let v = minor / 10 ** digits(cur);
+    if (abs) v = Math.abs(v);
+    const s = fmtCache[key].format(v);
+    return sign && minor > 0 ? '+' + s : s;
+}
+function parseAmount(v) {
+    if (typeof v === 'number') return v;
+    const s = String(v ?? '').trim().replace(/\s/g, '').replace(/,(?=\d{1,2}$)/, '.').replace(/,/g, '');
+    if (!s) return NaN;
+    return /^-?\d*\.?\d*$/.test(s) ? parseFloat(s) : NaN;
+}
+const toMinor = (v, cur) => Math.round(parseAmount(v) * 10 ** digits(cur));
+const majorStr = (minor, cur) => (minor / 10 ** digits(cur)).toFixed(digits(cur));
+
+function todayISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function dayLabel(iso) {
+    const today = todayISO();
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const yIso = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+    if (iso === today) return 'Today';
+    if (iso === yIso) return 'Yesterday';
+    const d = new Date(iso + 'T12:00:00');
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+function fullDate(iso) {
+    return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+}
+function ago(ts) {
+    const s = Math.round((Date.now() - ts) / 1000);
+    if (s < 45) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    if (s < 172800) return 'yesterday';
+    if (s < 604800) return `${Math.round(s / 86400)} days ago`;
+    return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+const initials = (name) => {
+    const parts = String(name).trim().split(/\s+/).filter(Boolean);
+    const a = [...(parts[0] || '?')][0] || '?';
+    const b = parts.length > 1 ? [...parts[parts.length - 1]][0] : '';
+    return (a + b).toUpperCase();
+};
+function av(m, size = 36, extra = '') {
+    if (!m) return `<span class="av ghost" style="--s:${size}px">?</span>`;
+    return `<span class="av ${extra}" style="--s:${size}px;--c:${COLORS[(m.color || 0) % COLORS.length]}" title="${esc(m.name)}">${esc(initials(m.name))}</span>`;
+}
+function avStack(members, max = 4, size = 30) {
+    const shown = members.slice(0, max).map((m) => av(m, size)).join('');
+    const more = members.length > max ? `<span class="av av-more" style="--s:${size}px">+${members.length - max}</span>` : '';
+    return `<div class="av-stack">${shown}${more}</div>`;
+}
+function suggestCategory(title) {
+    const t = ` ${String(title).toLowerCase()} `;
+    for (const [w, k] of CAT_INDEX) {
+        if (t.includes(` ${w} `) || t.includes(` ${w}s `) || t.startsWith(` ${w}`)) return k;
+    }
+    return null;
+}
+
+// Largest-remainder allocation (mirrors the server).
+function allocate(total, weights) {
+    const sum = weights.reduce((a, b) => a + b, 0);
+    if (sum <= 0) return null;
+    const raw = weights.map((w) => (total * w) / sum);
+    const out = raw.map(Math.floor);
+    let rest = total - out.reduce((a, b) => a + b, 0);
+    const order = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    for (let k = 0; rest > 0; k = (k + 1) % order.length, rest--) out[order[k][1]]++;
+    return out;
+}
+
+async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch {}
+        ta.remove();
+        return ok;
+    }
+}
+
+// ════════════════════════════════════════════════════════════
+//  API
+// ════════════════════════════════════════════════════════════
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+async function api(method, path, body) {
+    let res;
+    try {
+        res = await fetch(path, {
+            method,
+            credentials: 'same-origin',
+            headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(method !== 'GET' ? { 'X-SplitCount': '1' } : {}) },
+            body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+    } catch {
+        throw new ApiError(0, "Can't reach SplitCount. Check your connection and try again.");
+    }
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) {
+        if (res.status === 401 && !path.startsWith('/api/auth/') && S.user) {
+            S.user = null;
+            closeAllSheets();
+            route();
+        }
+        throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
+    }
+    return data;
+}
+
+// ════════════════════════════════════════════════════════════
+//  State
+// ════════════════════════════════════════════════════════════
+const S = {
+    user: null,
+    groups: null,
+    data: null,          // current group payload
+    groupId: null,
+    tab: 'expenses',
+    q: '',
+    cat: '',
+    mineOnly: false,
+    simplify: localStorage.getItem('splitcount-simplify') !== '0',
+    activity: null,
+    activityMore: false,
+    es: null,
+    live: false,
+};
+
+// ════════════════════════════════════════════════════════════
+//  Toasts
+// ════════════════════════════════════════════════════════════
+function toast(msg, { error = false, action, onAction, ms = 3600, ic } = {}) {
+    for (const t of $$('#toasts .toast')) if (t.dataset.msg === msg) t.remove();
+    const el = document.createElement('div');
+    el.dataset.msg = msg;
+    el.className = 'toast' + (error ? ' err' : '');
+    el.innerHTML = `<span class="t-ic">${icon(ic || (error ? 'alert' : 'check'))}</span><span class="t-msg">${esc(msg)}</span>${action ? `<button type="button">${esc(action)}</button>` : ''}`;
+    const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 200); };
+    if (action) el.querySelector('button').addEventListener('click', () => { kill(); onAction && onAction(); });
+    $('#toasts').appendChild(el);
+    while ($('#toasts').children.length > 3) $('#toasts').firstElementChild.remove();
+    setTimeout(kill, action ? Math.max(ms, 6000) : ms);
+}
+const toastError = (e) => toast(e.message || String(e), { error: true });
+
+// ════════════════════════════════════════════════════════════
+//  Sheets / dialogs
+// ════════════════════════════════════════════════════════════
+const sheets = [];
+function openSheet({ title = '', body = '', foot = '', cls = '', onMount, onClose, dismissable = true, raw = false }) {
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim';
+    scrim.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <div class="sheet-grip"></div>
+        ${raw ? body : `
+        <div class="sheet-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
+        <div class="sheet-body">${body}</div>
+        ${foot ? `<div class="sheet-foot">${foot}</div>` : ''}`}
+    </div>`;
+    const entry = { scrim, onClose, dismissable, lastFocus: document.activeElement };
+    sheets.push(entry);
+    $('#layers').appendChild(scrim);
+    document.body.style.overflow = 'hidden';
+    scrim.addEventListener('mousedown', (e) => { entry.downOnScrim = e.target === scrim; });
+    scrim.addEventListener('click', (e) => {
+        if (e.target === scrim && entry.downOnScrim && dismissable) closeSheet(entry);
+        if (e.target.closest('[data-close]')) closeSheet(entry);
+    });
+    const sheet = scrim.firstElementChild;
+    if (onMount) onMount(sheet, () => closeSheet(entry));
+    if (!sheet.contains(document.activeElement) && window.matchMedia('(hover: hover)').matches) {
+        const f = sheet.querySelector('[autofocus]') || sheet.querySelector('input:not([type=checkbox]):not([disabled]), textarea');
+        if (f) setTimeout(() => f.focus(), 50);
+    }
+    return { el: sheet, close: () => closeSheet(entry) };
+}
+function closeSheet(entry) {
+    const i = sheets.indexOf(entry);
+    if (i < 0) return;
+    sheets.splice(i, 1);
+    entry.scrim.classList.add('closing');
+    setTimeout(() => entry.scrim.remove(), 190);
+    if (!sheets.length) document.body.style.overflow = '';
+    if (entry.onClose) entry.onClose();
+    if (entry.lastFocus && document.contains(entry.lastFocus)) entry.lastFocus.focus({ preventScroll: true });
+}
+function closeAllSheets() { while (sheets.length) closeSheet(sheets[sheets.length - 1]); }
+
+function confirmDialog({ title, message = '', confirm = 'Confirm', danger = false, ic = 'alert' }) {
+    return new Promise((resolve) => {
+        let result = false;
+        openSheet({
+            cls: 'small dialog', raw: true, title,
+            body: `<div class="dialog-body"><div class="d-ic ${danger ? 'danger' : ''}">${icon(ic)}</div><h2>${esc(title)}</h2>${message ? `<p>${esc(message)}</p>` : ''}</div>
+                   <div class="dialog-foot"><button type="button" class="btn btn-secondary btn-lg" data-close>Cancel</button><button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'} btn-lg" data-ok>${esc(confirm)}</button></div>`,
+            onMount(el, close) {
+                const ok = $('[data-ok]', el);
+                ok.addEventListener('click', () => { result = true; close(); });
+                setTimeout(() => ok.focus(), 50);
+            },
+            onClose: () => resolve(result),
+        });
+    });
+}
+
+function promptDialog({ title, label, value = '', confirm = 'Save', max = 40, placeholder = '' }) {
+    return new Promise((resolve) => {
+        let result = null;
+        openSheet({
+            cls: 'small', title,
+            body: `<form id="pf"><div class="field"><label for="pf-in">${esc(label)}</label><input id="pf-in" class="input" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" autofocus></div></form>`,
+            foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="pf" class="btn btn-primary">${esc(confirm)}</button>`,
+            onMount(el, close) {
+                const inp = $('#pf-in', el);
+                setTimeout(() => { inp.focus(); inp.select(); }, 60);
+                $('#pf', el).addEventListener('submit', (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return inp.focus(); result = v; close(); });
+            },
+            onClose: () => resolve(result),
+        });
+    });
+}
+
+async function withBusy(btn, fn) {
+    if (btn && btn.disabled) return;
+    const html = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>${html.includes('<svg') ? '' : `<span>${btn.textContent.trim()}</span>`}`; }
+    try { return await fn(); }
+    finally { if (btn && document.contains(btn)) { btn.disabled = false; btn.innerHTML = html; } }
+}
+
+// ════════════════════════════════════════════════════════════
+//  Router
+// ════════════════════════════════════════════════════════════
+function navigate(path, { replace = false } = {}) {
+    if (path === location.pathname + location.search) return route();
+    history[replace ? 'replaceState' : 'pushState'](null, '', path);
+    route();
+}
+window.addEventListener('popstate', () => { closeAllSheets(); route(); });
+
+function route() {
+    const p = location.pathname.replace(/\/+$/, '') || '/';
+    let m;
+    if ((m = p.match(/^\/join\/([\w-]+)$/))) return viewJoin(m[1]);
+    if (p === '/import') return captureImport();
+    if (!S.user) {
+        stopLive();
+        if (p === '/signup') return viewAuth('signup');
+        if (p !== '/login') history.replaceState(null, '', '/login' + (p !== '/' ? `?next=${encodeURIComponent(p)}` : ''));
+        return viewAuth('login');
+    }
+    if (p === '/login' || p === '/signup') {
+        const next = new URLSearchParams(location.search).get('next');
+        return navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
+    }
+    if ((m = p.match(/^\/g\/([\w-]+)(?:\/(expenses|balances|stats|activity))?$/))) return viewGroup(m[1], m[2] || 'expenses');
+    stopLive();
+    return viewHome();
+}
+
+// Intercept internal links
+document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href^="/"]');
+    if (!a || a.target || a.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    navigate(a.getAttribute('href'));
+});
+
+// Topbar border on scroll; extended FAB shrinks to a round button while scrolling down.
+let lastY = 0;
+window.addEventListener('scroll', () => {
+    const y = window.scrollY;
+    const t = $('.topbar'); if (t) t.classList.toggle('scrolled', y > 4);
+    const f = $('.fab'); if (f) f.classList.toggle('mini', y > 120 && y > lastY);
+    lastY = y;
+}, { passive: true });
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sheets.length) {
+        const top = sheets[sheets.length - 1];
+        if (top.dismissable) { e.preventDefault(); closeSheet(top); }
+        return;
+    }
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    if (!typing && !sheets.length && S.data && location.pathname.startsWith('/g/')) {
+        if (e.key === 'n' || e.key === 'a') { e.preventDefault(); openExpenseEditor(); }
+        if (e.key === '/') { const s = $('#q'); if (s) { e.preventDefault(); s.focus(); } }
+    }
+});
+
+// ════════════════════════════════════════════════════════════
+//  Theme
+// ════════════════════════════════════════════════════════════
+function getThemePref() { try { return localStorage.getItem('splitcount-theme') || 'system'; } catch { return 'system'; } }
+function applyTheme(pref = getThemePref()) {
+    const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    for (const m of $$('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#0E0E13' : '#F6F5F2');
+}
+function setTheme(pref) { try { localStorage.setItem('splitcount-theme', pref); } catch {} applyTheme(pref); }
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+
+// ════════════════════════════════════════════════════════════
+//  Shared chrome
+// ════════════════════════════════════════════════════════════
+function topbar({ left, actions = '' }) {
+    return `<header class="topbar${window.scrollY > 4 ? ' scrolled' : ''}"><div class="topbar-inner">
+        <div class="topbar-title">${left}</div>
+        <div class="topbar-actions">${actions}<button type="button" class="me-btn" data-act="me-menu" aria-label="Account menu">${av({ name: S.user.name, color: 0 }, 36)}</button></div>
+    </div></header>`;
+}
+
+function openMeMenu(btn) {
+    const r = btn.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'menu';
+    menu.style.top = `${r.bottom + 8}px`;
+    menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    const pref = getThemePref();
+    menu.innerHTML = `
+        <div class="menu-head"><strong>${esc(S.user.name)}</strong><span>${esc(S.user.email)}</span></div>
+        <a class="menu-item" href="/">${icon('users')} Your groups</a>
+        <button type="button" class="menu-item" data-m="account">${icon('user')} Account settings</button>
+        <div class="menu-sep"></div>
+        <div class="eyebrow" style="padding:4px 12px 0">Appearance</div>
+        <div class="menu-theme">${['system', 'light', 'dark'].map((t) => `<button type="button" data-theme-set="${t}" aria-pressed="${pref === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item danger" data-m="logout">${icon('logout')} Log out</button>`;
+    document.body.appendChild(menu);
+    const close = () => { menu.remove(); document.removeEventListener('mousedown', outside, true); window.removeEventListener('resize', close); };
+    const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('mousedown', outside, true));
+    window.addEventListener('resize', close);
+    menu.addEventListener('click', async (e) => {
+        const t = e.target.closest('[data-theme-set]');
+        if (t) { setTheme(t.dataset.themeSet); $$('[data-theme-set]', menu).forEach((b) => b.setAttribute('aria-pressed', b === t)); return; }
+        const m = e.target.closest('[data-m], a');
+        if (!m) return;
+        close();
+        if (m.dataset.m === 'account') openAccount();
+        if (m.dataset.m === 'logout') {
+            await api('POST', '/api/auth/logout').catch(() => {});
+            S.user = null; S.groups = null; S.data = null;
+            navigate('/login');
+        }
+    });
+}
+
+// Global click delegation for data-act buttons
+const ACTIONS = {};
+document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.closest('.menu')) return;
+    const fn = ACTIONS[el.dataset.act];
+    if (fn) { e.preventDefault(); fn(el, e); }
+});
+ACTIONS['me-menu'] = (el) => { if ($('.menu')) $('.menu').remove(); else openMeMenu(el); };
+
+// ════════════════════════════════════════════════════════════
+//  Auth view
+// ════════════════════════════════════════════════════════════
+function viewAuth(mode, invite = null) {
+    document.title = mode === 'signup' ? 'Create account · SplitCount' : 'Log in · SplitCount';
+    const signup = mode === 'signup';
+    const inviteHtml = invite ? `<div class="auth-invite"><span class="g-emoji" style="--tint:${gTint(invite.name)}">${esc(invite.emoji)}</span><div><span>You've been invited to join</span><strong>${esc(invite.name)}</strong><span>${signup ? 'Create a free account' : 'Log in'} to join the group.</span></div></div>` : '';
+    const pendingImport = !invite && sessionStorage.getItem('sc-import');
+    $('#app').innerHTML = `
+    <div class="auth">
+        <section class="auth-hero">
+            <a class="brand" href="/login"><span class="brand-mark"></span>SplitCount</a>
+            <div class="auth-pitch">
+                <h1>Share expenses.<br>Not the headache.</h1>
+                <p>Track trips, flatmates and dinners with friends. Everyone sees the same numbers, live.</p>
+                <ul class="auth-points">
+                    <li><span class="dot">${icon('scale')}</span>Split equally, by amounts, percent or shares</li>
+                    <li><span class="dot">${icon('link')}</span>Invite friends with a single link</li>
+                    <li><span class="dot">${icon('check')}</span>Settle up in the fewest payments</li>
+                </ul>
+            </div>
+            <div class="auth-receipt" aria-hidden="true">
+                <div class="r-row">${catTile('lodging', 'r-ic')}<span class="r-t">Cabin weekend<div class="r-sub">Paid by Maya</div></span><span class="r-a">$640.00</span></div>
+                <div class="r-row">${catTile('food', 'r-ic')}<span class="r-t">Pizza night<div class="r-sub">Paid by you</div></span><span class="r-a">$58.20</span></div>
+                <div class="r-row">${catTile('fuel', 'r-ic')}<span class="r-t">Gas<div class="r-sub">Paid by Leo</div></span><span class="r-a">$72.45</span></div>
+            </div>
+        </section>
+        <section class="auth-panel">
+            <div class="auth-box fade-in">
+                <a class="brand" href="/login"><span class="brand-mark"></span>SplitCount</a>
+                ${inviteHtml}
+                ${pendingImport ? `<div class="banner"><span class="b-ic">${icon('upload')}</span><div class="b-tx"><strong>Your saved groups are ready to import</strong>Log in or create an account to keep them.</div></div>` : ''}
+                <h2>${signup ? 'Create your account' : 'Welcome back'}</h2>
+                <p class="lede">${signup ? 'It takes less than a minute. Free, no ads.' : 'Log in to see your groups and balances.'}</p>
+                <form id="authForm" novalidate>
+                    <div class="form-error" id="authErr"></div>
+                    ${signup ? `<div class="field"><label for="a-name">Your name</label><input class="input" id="a-name" name="name" autocomplete="name" maxlength="40" placeholder="How friends know you" required></div>` : ''}
+                    <div class="field"><label for="a-email">Email</label><input class="input" id="a-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="200" placeholder="you@example.com" required></div>
+                    <div class="field"><label for="a-pw">Password</label>
+                        <div class="pw-wrap"><input class="input" id="a-pw" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="${signup ? 8 : 1}" placeholder="${signup ? 'At least 8 characters' : 'Your password'}" required>
+                        <button type="button" class="icon-btn sm" data-pw-toggle aria-label="Show password">${icon('eye')}</button></div>
+                    </div>
+                    <button class="btn btn-primary btn-lg btn-block" type="submit">${signup ? 'Create account' : 'Log in'}</button>
+                </form>
+                <p class="auth-switch">${signup ? 'Already have an account?' : 'New to SplitCount?'} <button type="button" data-switch>${signup ? 'Log in' : 'Create an account'}</button></p>
+            </div>
+        </section>
+    </div>`;
+    const form = $('#authForm');
+    $('[data-pw-toggle]').addEventListener('click', (e) => {
+        const pw = $('#a-pw'); const show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        e.currentTarget.innerHTML = icon(show ? 'eyeOff' : 'eye');
+        e.currentTarget.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+    $('[data-switch]').addEventListener('click', () => {
+        if (invite) return viewAuth(signup ? 'login' : 'signup', invite);
+        const qs = location.search;
+        history.replaceState(null, '', (signup ? '/login' : '/signup') + qs);
+        viewAuth(signup ? 'login' : 'signup');
+    });
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = $('#authErr'); err.textContent = '';
+        const body = Object.fromEntries(new FormData(form));
+        if (signup && !body.name.trim()) { err.textContent = 'Enter your name'; return $('#a-name').focus(); }
+        if (!body.email.trim()) { err.textContent = 'Enter your email'; return $('#a-email').focus(); }
+        if (signup && body.password.length < 8) { err.textContent = 'Password must be at least 8 characters'; return $('#a-pw').focus(); }
+        await withBusy(form.querySelector('[type=submit]'), async () => {
+            try {
+                const r = await api('POST', signup ? '/api/auth/signup' : '/api/auth/login', body);
+                S.user = r.user;
+                if (signup) toast(`Welcome to SplitCount, ${r.user.name.split(' ')[0]}!`, { ic: 'sparkles' });
+                route();
+            } catch (ex) { err.textContent = ex.message; }
+        });
+    });
+    setTimeout(() => (signup ? $('#a-name') : $('#a-email')).focus(), 30);
+}
+
+// ════════════════════════════════════════════════════════════
+//  Account settings
+// ════════════════════════════════════════════════════════════
+function openAccount() {
+    openSheet({
+        title: 'Account',
+        body: `
+        <form id="accForm">
+            <div class="form-error" id="accErr"></div>
+            <div class="field"><label for="acc-name">Name</label><input class="input" id="acc-name" maxlength="40" value="${esc(S.user.name)}"></div>
+            <div class="field"><label>Email</label><input class="input" value="${esc(S.user.email)}" disabled></div>
+            <div class="section-head" style="margin:22px 0 10px"><h2>Change password</h2></div>
+            <div class="field"><label for="acc-cur">Current password</label><input class="input" id="acc-cur" type="password" autocomplete="current-password"></div>
+            <div class="field"><label for="acc-new">New password</label><input class="input" id="acc-new" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
+        </form>`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="accForm" class="btn btn-primary">Save</button>`,
+        onMount(el, close) {
+            $('#accForm', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const err = $('#accErr', el); err.textContent = '';
+                const body = {};
+                const name = $('#acc-name', el).value.trim();
+                if (name && name !== S.user.name) body.name = name;
+                const np = $('#acc-new', el).value;
+                if (np) { body.newPassword = np; body.currentPassword = $('#acc-cur', el).value; }
+                if (!Object.keys(body).length) return close();
+                await withBusy($('.sheet-foot .btn-primary', el), async () => {
+                    try {
+                        const r = await api('PATCH', '/api/me', body);
+                        S.user = r.user;
+                        toast(body.newPassword ? 'Password changed. Other devices were signed out.' : 'Account updated');
+                        close(); route();
+                    } catch (ex) { err.textContent = ex.message; }
+                });
+            });
+        },
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Home
+// ════════════════════════════════════════════════════════════
+async function loadGroups() {
+    const r = await api('GET', '/api/groups');
+    S.groups = r.groups;
+    return r.groups;
+}
+
+async function viewHome() {
+    document.title = 'SplitCount';
+    document.body.classList.add('no-tabbar');
+    S.data = null; S.groupId = null;
+    if (!S.groups) $('#app').innerHTML = topbar({ left: `<a class="brand" href="/"><span class="brand-mark"></span>SplitCount</a>` }) + `<main class="page no-tabbar"><div class="hello"><span class="sk sk-line lg" style="width:220px"></span></div><div class="overview"><div class="card ov-card sk sk-card"></div><div class="card ov-card sk sk-card"></div><div class="card ov-card sk sk-card"></div></div><div class="group-grid" style="margin-top:28px">${'<div class="card sk sk-card tall"></div>'.repeat(3)}</div></main>`;
+    try { await loadGroups(); } catch (e) { if (e.status !== 401) toastError(e); return; }
+    if (location.pathname !== '/') return;
+    renderHome();
+}
+
+function renderHome() {
+    const groups = S.groups || [];
+    const byCur = {};
+    for (const g of groups) {
+        const c = (byCur[g.currency] ||= { owed: 0, owe: 0 });
+        if (g.myBalance > 0) c.owed += g.myBalance; else c.owe -= g.myBalance;
+    }
+    const curs = Object.keys(byCur);
+    const mainCur = curs.sort((a, b) => (byCur[b].owed + byCur[b].owe) - (byCur[a].owed + byCur[a].owe))[0] || 'USD';
+    const totals = byCur[mainCur] || { owed: 0, owe: 0 };
+    const net = totals.owed - totals.owe;
+    const multi = curs.length > 1;
+    const first = S.user.name.split(' ')[0];
+    const pending = sessionStorage.getItem('sc-import');
+    let pendingCount = 0;
+    try { pendingCount = pending ? JSON.parse(pending).length : 0; } catch {}
+
+    $('#app').innerHTML = topbar({
+        left: `<a class="brand" href="/"><span class="brand-mark"></span>SplitCount</a>`,
+        actions: `<button type="button" class="btn btn-primary btn-sm hide-sm" data-act="new-group">${icon('plus')}New group</button>`,
+    }) + `
+    <main class="page no-tabbar fade-in">
+        ${pendingCount ? `<div class="banner"><span class="b-ic">${icon('upload')}</span><div class="b-tx"><strong>${pendingCount} group${pendingCount > 1 ? 's' : ''} from the old SplitCounts app</strong>Import them into your account so you can share them.</div><button type="button" class="btn btn-sm btn-secondary" data-act="import-dismiss">Dismiss</button><button type="button" class="btn btn-sm btn-primary" data-act="import-run">Import</button></div>` : ''}
+        <div class="hello"><h1>Hi ${esc(first)} 👋</h1><p>${groups.length ? `You're in ${groups.length} group${groups.length > 1 ? 's' : ''}.` : "Let's get your first group going."}</p></div>
+        ${groups.length ? `
+        <div class="overview">
+            <div class="card ov-card ov-main">
+                <div class="eyebrow">Overall${multi ? ` · ${mainCur}` : ''}</div>
+                <div class="big num">${net === 0 ? 'All settled up' : money(net, mainCur, { abs: true })}</div>
+                <div class="sub">${net > 0 ? 'you are owed in total' : net < 0 ? 'you owe in total' : 'Nothing to pay or receive'}</div>
+            </div>
+            <div class="card ov-card"><div class="eyebrow">You are owed</div><div class="big num pos">${money(totals.owed, mainCur)}</div></div>
+            <div class="card ov-card"><div class="eyebrow">You owe</div><div class="big num neg">${money(totals.owe, mainCur)}</div></div>
+        </div>
+        <div class="section-head"><h2>Your groups</h2><button type="button" class="btn btn-ghost btn-sm" data-act="join-link">${icon('link')}Join with a link</button></div>
+        <div class="group-grid">
+            ${groups.map(groupCard).join('')}
+            <button type="button" class="g-card new" data-act="new-group"><span class="plus">${icon('plus')}</span>Create a new group</button>
+        </div>` : `
+        <div class="card"><div class="empty">
+            ${illo('users')}
+            <h3>No groups yet</h3>
+            <p>Create a group for a trip, your flat or a night out, then invite friends with a link.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+                <button type="button" class="btn btn-primary btn-lg" data-act="new-group">${icon('plus')}Create a group</button>
+                <button type="button" class="btn btn-secondary btn-lg" data-act="join-link">${icon('link')}I have an invite link</button>
+            </div>
+        </div></div>`}
+    </main>
+    <button type="button" class="fab" data-act="new-group" aria-label="New group" style="bottom:calc(20px + var(--safe-b))">${icon('plus')}<span>New group</span></button>`;
+}
+
+function skeletonRows(n = 4) {
+    return Array.from({ length: n }, () => `<div class="x-row sk-row"><span class="sk sk-tile"></span><span class="x-main"><span class="sk sk-line" style="width:${45 + Math.random() * 30}%"></span><span class="sk sk-line sm" style="width:${25 + Math.random() * 20}%"></span></span><span class="sk sk-line" style="width:64px"></span></div>`).join('');
+}
+
+function groupCard(g) {
+    const b = g.myBalance;
+    return `<a class="g-card" href="/g/${esc(g.id)}">
+        <div class="g-card-top">
+            <span class="g-emoji" style="--tint:${gTint(g.id)}">${esc(g.emoji)}</span>
+            <div style="min-width:0;flex:1"><h3>${esc(g.name)}</h3><div class="meta">${g.members.length} ${g.members.length === 1 ? 'person' : 'people'} · ${g.expenseCount} expense${g.expenseCount === 1 ? '' : 's'}</div></div>
+        </div>
+        <div class="g-card-bottom">
+            ${avStack(g.members, 5, 28)}
+            <div class="g-bal">
+                <div class="l">${b > 0 ? 'you are owed' : b < 0 ? 'you owe' : 'settled up'}</div>
+                <div class="v num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'muted'}">${b === 0 ? icon('check') : money(b, g.currency, { abs: true })}</div>
+            </div>
+        </div>
+    </a>`;
+}
+
+ACTIONS['new-group'] = () => openCreateGroup();
+ACTIONS['join-link'] = async () => {
+    const v = await promptDialog({ title: 'Join a group', label: 'Paste the invite link', placeholder: `${location.origin}/join/…`, confirm: 'Continue', max: 300 });
+    if (!v) return;
+    const m = v.match(/join\/([\w-]+)/) || v.match(/^([\w-]{8,})$/);
+    if (!m) return toast("That doesn't look like a SplitCount invite link", { error: true });
+    navigate(`/join/${m[1]}`);
+};
+ACTIONS['import-dismiss'] = () => { sessionStorage.removeItem('sc-import'); renderHome(); };
+ACTIONS['import-run'] = (btn) => withBusy(btn, async () => {
+    try {
+        const groups = JSON.parse(sessionStorage.getItem('sc-import') || '[]');
+        const r = await api('POST', '/api/import', { groups });
+        sessionStorage.removeItem('sc-import');
+        toast(`Imported ${r.ids.length} group${r.ids.length === 1 ? '' : 's'}`, { ic: 'sparkles' });
+        await loadGroups(); renderHome();
+    } catch (e) { toastError(e); }
+});
+
+function captureImport() {
+    const m = location.hash.match(/data=([^&]+)/);
+    if (m) {
+        try {
+            const json = decodeURIComponent(escape(atob(decodeURIComponent(m[1]))));
+            const groups = JSON.parse(json);
+            if (Array.isArray(groups) && groups.length) sessionStorage.setItem('sc-import', JSON.stringify(groups));
+        } catch { toast("Couldn't read the saved groups", { error: true }); }
+    }
+    history.replaceState(null, '', '/');
+    route();
+}
+
+// Create group
+function openCreateGroup() {
+    let emoji = '✈️';
+    const people = [];
+    const curGuess = (() => {
+        try {
+            const region = (navigator.language.split('-')[1] || '').toUpperCase();
+            const map = { US: 'USD', CA: 'CAD', GB: 'GBP', AU: 'AUD', NZ: 'NZD', JP: 'JPY', IN: 'INR', CH: 'CHF', SE: 'SEK', NO: 'NOK', DK: 'DKK', MX: 'MXN', BR: 'BRL', SG: 'SGD', HK: 'HKD', KR: 'KRW', CN: 'CNY', ZA: 'ZAR', PL: 'PLN' };
+            if (map[region]) return map[region];
+            if (['DE', 'FR', 'ES', 'IT', 'NL', 'BE', 'AT', 'PT', 'IE', 'FI', 'GR'].includes(region)) return 'EUR';
+        } catch {}
+        return 'USD';
+    })();
+    openSheet({
+        title: 'New group', cls: 'wide',
+        body: `
+        <form id="cgForm">
+            <div class="form-error" id="cgErr"></div>
+            <div class="field"><label for="cg-name">Group name</label>
+                <div class="input-group"><button type="button" class="g-emoji" id="cg-emoji-btn" style="height:46px;width:46px;border-radius:12px" aria-label="Choose icon">${emoji}</button><input class="input" id="cg-name" maxlength="60" placeholder="e.g. Lisbon trip, Flat 4B, Friday dinners" autocomplete="off" autofocus></div>
+            </div>
+            <div class="field hidden" id="cg-emoji-wrap"><div class="emoji-grid">${GROUP_EMOJI.map((e) => `<button type="button" data-e="${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
+            <div class="row-2">
+                <div class="field"><label for="cg-cur">Currency</label><select class="select" id="cg-cur">${CURRENCIES.map(([c, n]) => `<option value="${c}"${c === curGuess ? ' selected' : ''}>${c} · ${esc(n)}</option>`).join('')}</select></div>
+                <div class="field"><label for="cg-me">Your name in this group</label><input class="input" id="cg-me" maxlength="40" value="${esc(S.user.name)}"></div>
+            </div>
+            <div class="field"><label for="cg-people">Who's in?</label>
+                <div class="chip-input" id="cg-chips"><input id="cg-people" placeholder="Type a name and press Enter" maxlength="40" autocomplete="off"></div>
+                <span class="hint">Add everyone now, even people without an account. When they open your invite link, they'll pick their name.</span>
+            </div>
+        </form>`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="cgForm" class="btn btn-primary">Create group</button>`,
+        onMount(el, close) {
+            const chips = $('#cg-chips', el); const pin = $('#cg-people', el);
+            const renderChips = () => {
+                $$('.chip', chips).forEach((c) => c.remove());
+                pin.insertAdjacentHTML('beforebegin', people.map((p, i) => `<span class="chip">${av({ name: p, color: i + 1 }, 22)}${esc(p)}<button type="button" class="x" data-rm="${i}" aria-label="Remove ${esc(p)}">${icon('x')}</button></span>`).join(''));
+            };
+            const addPerson = () => {
+                const v = pin.value.replace(/,/g, ' ').trim().replace(/\s+/g, ' ');
+                if (!v) return false;
+                const me = $('#cg-me', el).value.trim().toLowerCase();
+                if (people.some((p) => p.toLowerCase() === v.toLowerCase()) || v.toLowerCase() === me) { toast(`${v} is already added`); pin.value = ''; return true; }
+                people.push(v); pin.value = ''; renderChips(); return true;
+            };
+            pin.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addPerson(); }
+                if (e.key === 'Backspace' && !pin.value && people.length) { people.pop(); renderChips(); }
+            });
+            pin.addEventListener('blur', addPerson);
+            chips.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { people.splice(+b.dataset.rm, 1); renderChips(); } else pin.focus(); });
+            $('#cg-emoji-btn', el).addEventListener('click', () => $('#cg-emoji-wrap', el).classList.toggle('hidden'));
+            $('#cg-emoji-wrap', el).addEventListener('click', (e) => {
+                const b = e.target.closest('[data-e]'); if (!b) return;
+                emoji = b.dataset.e; $('#cg-emoji-btn', el).textContent = emoji;
+                $$('[data-e]', el).forEach((x) => x.setAttribute('aria-pressed', x === b));
+                $('#cg-emoji-wrap', el).classList.add('hidden');
+            });
+            $('#cg-name', el).addEventListener('input', (e) => {
+                if (emoji !== '✈️' && !$('#cg-emoji-wrap', el).dataset.auto) return;
+                const t = e.target.value.toLowerCase();
+                const guess = /flat|apartment|house|home|rent|roommate/.test(t) ? '🏠' : /dinner|lunch|food|pizza|brunch/.test(t) ? '🍕' : /ski|snow/.test(t) ? '⛷️' : /beach|island/.test(t) ? '🏖️' : /camp/.test(t) ? '🏕️' : /party|birthday|bachelor/.test(t) ? '🎉' : /road|car/.test(t) ? '🚗' : /family/.test(t) ? '👨‍👩‍👧' : /work|office/.test(t) ? '💼' : '✈️';
+                emoji = guess; $('#cg-emoji-btn', el).textContent = guess; $('#cg-emoji-wrap', el).dataset.auto = '1';
+            });
+            $('#cg-emoji-wrap', el).addEventListener('click', () => delete $('#cg-emoji-wrap', el).dataset.auto, true);
+            $('#cgForm', el).addEventListener('submit', async (e) => {
+                e.preventDefault(); addPerson();
+                const err = $('#cgErr', el); err.textContent = '';
+                const name = $('#cg-name', el).value.trim();
+                if (!name) { err.textContent = 'Give your group a name'; return $('#cg-name', el).focus(); }
+                await withBusy($('.sheet-foot .btn-primary', el), async () => {
+                    try {
+                        const r = await api('POST', '/api/groups', { name, emoji, currency: $('#cg-cur', el).value, myName: $('#cg-me', el).value.trim(), members: people });
+                        close();
+                        S.groups = null;
+                        await navigate(`/g/${r.id}`);
+                        setTimeout(() => openShare(true), 350);
+                    } catch (ex) { err.textContent = ex.message; }
+                });
+            });
+        },
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Join via invite
+// ════════════════════════════════════════════════════════════
+async function viewJoin(code) {
+    stopLive();
+    document.body.classList.add('no-tabbar');
+    let info;
+    try { info = await api('GET', `/api/invite/${encodeURIComponent(code)}`); }
+    catch (e) {
+        document.title = 'Invite not found · SplitCount';
+        $('#app').innerHTML = `<main class="page page-narrow no-tabbar"><div class="card join-card fade-in"><div class="empty">${illo('link', 'warn')}<h3>This invite doesn't work</h3><p>${esc(e.message)}</p><a class="btn btn-primary" href="/">Go to SplitCount</a></div></div></main>`;
+        return;
+    }
+    document.title = `Join ${info.group.name} · SplitCount`;
+    if (!S.user) return viewAuth('signup', info.group);
+    if (info.alreadyMember) { toast(`You're already in ${info.group.name}`); return navigate(`/g/${info.groupId}`, { replace: true }); }
+
+    const free = info.members.filter((m) => !m.claimed);
+    const match = free.find((m) => m.name.toLowerCase() === S.user.name.toLowerCase()) || free.find((m) => m.name.toLowerCase().split(' ')[0] === S.user.name.toLowerCase().split(' ')[0]);
+    let pick = match ? match.id : (free.length ? null : 'new');
+
+    $('#app').innerHTML = topbar({ left: `<a class="brand" href="/"><span class="brand-mark"></span>SplitCount</a>` }) + `
+    <main class="page page-narrow no-tabbar">
+        <div class="card join-card fade-in">
+            <div class="share-art"><span class="g-emoji" style="--tint:${gTint(info.groupId)}">${esc(info.group.emoji)}</span>
+                <h1>Join ${esc(info.group.name)}</h1>
+                <p>${info.members.length} ${info.members.length === 1 ? 'person' : 'people'} in this group</p>
+            </div>
+            <form id="joinForm">
+                <div class="form-error" id="joinErr"></div>
+                ${free.length ? `<div class="label">Which one are you?</div><p class="muted" style="font-size:13.5px;margin-top:2px">Pick your name so expenses already added for you are linked to your account.</p>` : ''}
+                <div class="pick-list">
+                    ${info.members.map((m) => `<button type="button" class="pick" data-pick="${esc(m.id)}" aria-pressed="${pick === m.id}" ${m.claimed ? 'disabled' : ''}>${av(m, 34)}<span class="nm">${esc(m.name)}</span>${m.claimed ? '<span class="badge pos">Joined</span>' : '<span class="radio"></span>'}</button>`).join('')}
+                    <button type="button" class="pick" data-pick="new" aria-pressed="${pick === 'new'}"><span class="av ghost" style="--s:34px">${icon('plus')}</span><span class="nm">I'm not on the list</span><span class="radio"></span></button>
+                </div>
+                <div class="field ${pick === 'new' ? '' : 'hidden'}" id="joinNameF"><label for="joinName">Your name in this group</label><input class="input" id="joinName" maxlength="40" value="${esc(S.user.name)}"></div>
+                <button class="btn btn-primary btn-lg btn-block" type="submit" ${pick ? '' : 'disabled'}>Join group</button>
+            </form>
+        </div>
+    </main>`;
+    const form = $('#joinForm');
+    form.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pick]'); if (!b || b.disabled) return;
+        pick = b.dataset.pick;
+        $$('[data-pick]', form).forEach((x) => x.setAttribute('aria-pressed', x === b));
+        $('#joinNameF').classList.toggle('hidden', pick !== 'new');
+        form.querySelector('[type=submit]').disabled = false;
+        if (pick === 'new') $('#joinName').focus();
+    });
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!pick) return;
+        await withBusy(form.querySelector('[type=submit]'), async () => {
+            try {
+                const r = await api('POST', `/api/invite/${encodeURIComponent(code)}/join`, pick === 'new' ? { name: $('#joinName').value.trim() } : { memberId: pick });
+                S.groups = null;
+                toast(`You joined ${info.group.name}`, { ic: 'sparkles' });
+                navigate(`/g/${r.id}`, { replace: true });
+            } catch (ex) { $('#joinErr').textContent = ex.message; }
+        });
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Group: calculations
+// ════════════════════════════════════════════════════════════
+function memberMap() { return Object.fromEntries(S.data.members.map((m) => [m.id, m])); }
+function nameOf(id, { you = true, cap = true } = {}) {
+    const m = S.data.members.find((x) => x.id === id);
+    if (!m) return 'Removed person';
+    if (you && m.id === S.data.meId) return cap ? 'You' : 'you';
+    return m.name;
+}
+
+function computeBalances(data = S.data) {
+    const bal = Object.fromEntries(data.members.map((m) => [m.id, 0]));
+    for (const e of data.expenses) {
+        const sign = e.kind === 'income' ? -1 : 1;
+        bal[e.payerId] = (bal[e.payerId] || 0) + sign * e.amount;
+        for (const s of e.shares) bal[s.m] = (bal[s.m] || 0) - sign * s.c;
+    }
+    return bal;
+}
+
+// Minimal-ish set of transfers (greedy largest creditor/debtor).
+function simplifyDebts(bal) {
+    const cred = [], debt = [];
+    for (const [id, b] of Object.entries(bal)) { if (b > 0) cred.push([id, b]); else if (b < 0) debt.push([id, -b]); }
+    cred.sort((a, b) => b[1] - a[1]); debt.sort((a, b) => b[1] - a[1]);
+    const out = []; let i = 0, j = 0;
+    while (i < cred.length && j < debt.length) {
+        const x = Math.min(cred[i][1], debt[j][1]);
+        if (x > 0) out.push({ from: debt[j][0], to: cred[i][0], amount: x });
+        cred[i][1] -= x; debt[j][1] -= x;
+        if (!cred[i][1]) i++;
+        if (!debt[j][1]) j++;
+    }
+    return out;
+}
+
+// Pairwise debts without simplification: who owes whom directly from each expense.
+function pairwiseDebts(data = S.data) {
+    const pair = {};
+    const add = (from, to, c) => {
+        if (from === to || !c) return;
+        const [a, b] = from < to ? [from, to] : [to, from];
+        const k = a + '|' + b;
+        pair[k] = (pair[k] || 0) + (from === a ? c : -c); // positive: a owes b
+    };
+    for (const e of data.expenses) {
+        for (const s of e.shares) {
+            if (e.kind === 'income') add(e.payerId, s.m, s.c);
+            else add(s.m, e.payerId, s.c);
+        }
+    }
+    return Object.entries(pair).filter(([, v]) => v).map(([k, v]) => {
+        const [a, b] = k.split('|');
+        return v > 0 ? { from: a, to: b, amount: v } : { from: b, to: a, amount: -v };
+    }).sort((x, y) => y.amount - x.amount);
+}
+
+function myShareOf(e) { const s = e.shares.find((x) => x.m === S.data.meId); return s ? s.c : 0; }
+
+function groupTotals() {
+    let spent = 0, myShare = 0, myPaid = 0;
+    for (const e of S.data.expenses) {
+        if (e.kind !== 'expense') continue;
+        spent += e.amount; myShare += myShareOf(e);
+        if (e.payerId === S.data.meId) myPaid += e.amount;
+    }
+    return { spent, myShare, myPaid };
+}
+
+// ════════════════════════════════════════════════════════════
+//  Group: live updates
+// ════════════════════════════════════════════════════════════
+function startLive(groupId) {
+    if (S.es && S.es.groupId === groupId) return;
+    stopLive();
+    const es = new EventSource(`/api/groups/${encodeURIComponent(groupId)}/events`);
+    es.groupId = groupId;
+    S.es = es;
+    const refresh = debounce(() => refreshGroup(true), 250);
+    es.addEventListener('hello', (ev) => { setLive(true); const v = JSON.parse(ev.data).version; if (S.data && v > S.data.group.version) refresh(); });
+    es.addEventListener('change', (ev) => {
+        const d = JSON.parse(ev.data);
+        if (d.deleted) { stopLive(); toast('This group was deleted or you no longer have access'); S.groups = null; return navigate('/', { replace: true }); }
+        if (S.data && d.version > S.data.group.version) refresh();
+    });
+    es.onerror = () => setLive(false);
+}
+function stopLive() { if (S.es) { S.es.close(); S.es = null; } S.live = false; }
+function setLive(on) { S.live = on; const d = $('#liveDot'); if (d) { d.classList.toggle('off', !on); d.title = on ? 'Live: changes appear instantly' : 'Reconnecting…'; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.data && location.pathname.startsWith('/g/')) refreshGroup(true); });
+
+async function refreshGroup(silent = false) {
+    if (!S.groupId) return;
+    try {
+        const d = await api('GET', `/api/groups/${encodeURIComponent(S.groupId)}`);
+        if (d.group.id !== S.groupId) return;
+        const changed = !S.data || d.group.version !== S.data.group.version;
+        S.data = d;
+        if (changed) {
+            renderGroup();
+            if (S.tab === 'activity') loadActivity();
+        }
+    } catch (e) {
+        if (e.status === 403 || e.status === 404) { stopLive(); toast(e.message, { error: true }); S.groups = null; navigate('/', { replace: true }); }
+        else if (!silent) toastError(e);
+    }
+}
+
+function setData(d) {
+    S.data = d;
+    renderGroup();
+    if (S.tab === 'activity') loadActivity();
+}
+
+// ════════════════════════════════════════════════════════════
+//  Group: view
+// ════════════════════════════════════════════════════════════
+async function viewGroup(id, tab) {
+    document.body.classList.remove('no-tabbar');
+    const switching = S.groupId !== id;
+    S.tab = tab;
+    if (switching) {
+        S.groupId = id; S.data = null; S.q = ''; S.cat = ''; S.mineOnly = false; S.activity = null;
+        $('#app').innerHTML = topbar({ left: `<a class="icon-btn" href="/" aria-label="Back to groups">${icon('back')}</a><span class="sk sk-line lg" style="width:180px"></span>` }) + `<main class="page"><div class="g-layout"><div class="g-main"><div class="tabs desktop"><span class="sk sk-line" style="width:280px;margin:14px 0"></span></div><div class="x-list">${skeletonRows(5)}</div></div><aside class="g-side"><div class="hero sk-hero"></div></aside></div></main>`;
+        try { S.data = await api('GET', `/api/groups/${encodeURIComponent(id)}`); }
+        catch (e) {
+            if (e.status === 401) return;
+            $('#app').innerHTML = topbar({ left: `<a class="icon-btn" href="/" aria-label="Back">${icon('back')}</a>` }) + `<main class="page page-narrow"><div class="card"><div class="empty">${illo('lock', 'warn')}<h3>Can't open this group</h3><p>${esc(e.message)}</p><a class="btn btn-primary" href="/">Back to your groups</a></div></div></main>`;
+            return;
+        }
+        if (S.groupId !== id) return;
+        startLive(id);
+    }
+    renderGroup();
+    if (tab === 'activity') loadActivity();
+    if (!switching) window.scrollTo({ top: 0 });
+}
+
+function renderGroup() {
+    if (!S.data) return;
+    const d = S.data; const g = d.group;
+    document.title = `${g.name} · SplitCount`;
+    const focused = document.activeElement && document.activeElement.id === 'q' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const base = `/g/${esc(g.id)}`;
+    const tabs = [['expenses', 'Expenses', 'list'], ['balances', 'Balances', 'scale'], ['stats', 'Stats', 'chart'], ['activity', 'Activity', 'clock']];
+    const joined = d.members.filter((m) => m.claimed).length;
+
+    $('#app').innerHTML = topbar({
+        left: `<a class="icon-btn" href="/" aria-label="Back to groups">${icon('back')}</a>
+               <button type="button" class="topbar-group" data-act="group-settings" style="text-align:left">
+                   <span class="g-emoji" style="--tint:${gTint(g.id)}">${esc(g.emoji)}</span>
+                   <span style="min-width:0"><h1>${esc(g.name)}</h1><div class="sub"><span id="liveDot" class="live-dot${S.live ? '' : ' off'}"></span>${d.members.length} people · ${joined} joined</div></span>
+               </button>`,
+        actions: `<button type="button" class="btn btn-soft btn-sm" data-act="share">${icon('link')}<span class="hide-sm">Invite</span></button>
+                  <button type="button" class="icon-btn" data-act="group-settings" aria-label="Group settings">${icon('gear')}</button>`,
+    }) + `
+    <main class="page">
+        <div class="g-layout">
+            <div class="g-main">
+                <nav class="tabs desktop" aria-label="Group sections">${tabs.map(([k, l, ic]) => `<a class="tab" href="${base}${k === 'expenses' ? '' : '/' + k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(ic)}${l}</a>`).join('')}</nav>
+                <div id="tabBody" class="fade-in">${renderTab()}</div>
+            </div>
+            <aside class="g-side">${renderHero()}${renderSideMembers()}</aside>
+        </div>
+    </main>
+    <nav class="tabbar" aria-label="Group sections">${tabs.map(([k, l, ic]) => `<a href="${base}${k === 'expenses' ? '' : '/' + k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(ic)}${l}</a>`).join('')}</nav>
+    <button type="button" class="fab" data-act="add-expense" aria-label="Add expense">${icon('plus')}<span>Add expense</span></button>`;
+
+    // mobile: hero above content on expenses & balances
+    if (window.matchMedia('(max-width: 960px)').matches) {
+        const side = $('.g-side'); const main = $('.g-main');
+        if (S.tab === 'expenses' || S.tab === 'balances') main.prepend(side); else side.remove();
+        side.style.marginBottom = '18px';
+    }
+    bindTab();
+    animateHero();
+    if (focused) { const q = $('#q'); if (q) { q.focus(); q.setSelectionRange(...focused); } }
+}
+
+function renderHero() {
+    const d = S.data; const cur = d.group.currency;
+    const bal = computeBalances();
+    const mine = bal[d.meId] || 0;
+    const t = groupTotals();
+    const status = mine > 0 ? 'you are owed' : mine < 0 ? 'you owe' : d.expenses.length ? "You're all settled up" : 'No expenses yet';
+    const chip = mine > 0 ? `<span class="hero-chip up">${icon('up')}</span>` : mine < 0 ? `<span class="hero-chip down">${icon('down')}</span>` : `<span class="hero-chip">${icon('check')}</span>`;
+    return `<section class="hero">
+        <div class="hero-pattern" aria-hidden="true"></div>
+        <div class="eyebrow">Your balance</div>
+        <div class="amount num" id="heroAmt" data-v="${Math.abs(mine)}">${money(Math.abs(mine), cur)}</div>
+        <div class="status">${chip}${status}</div>
+        <div class="hero-stats">
+            <div><div class="l">Group spending</div><div class="v num">${money(t.spent, cur)}</div></div>
+            <div><div class="l">Your share</div><div class="v num">${money(t.myShare, cur)}</div></div>
+        </div>
+        <div class="hero-actions">
+            <button type="button" class="btn solid hide-sm-fab" data-act="add-expense">${icon('plus')}Expense</button>
+            <button type="button" class="btn" data-act="settle-up">${icon('check')}Settle up</button>
+        </div>
+    </section>`;
+}
+
+// Count the hero balance up/down from its previous value.
+const heroLast = {};
+function animateHero() {
+    const el = $('#heroAmt'); if (!el || !S.data) return;
+    const to = +el.dataset.v; const key = S.data.group.id; const from = heroLast[key];
+    heroLast[key] = to;
+    if (from === undefined || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cur = S.data.group.currency; const t0 = performance.now(); const dur = 650;
+    const step = (t) => {
+        const k = Math.min(1, (t - t0) / dur); const e = 1 - Math.pow(1 - k, 3);
+        el.textContent = money(Math.round(from + (to - from) * e), cur);
+        if (k < 1 && document.contains(el)) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+}
+
+function renderSideMembers() {
+    const d = S.data; const bal = computeBalances(); const cur = d.group.currency;
+    return `<section class="card side-card side-members">
+        <div class="section-head"><h2>People</h2><button type="button" class="btn btn-ghost btn-sm" data-act="share">${icon('plus')}Invite</button></div>
+        ${d.members.map((m) => {
+            const b = bal[m.id] || 0;
+            return `<div class="m-row">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.claimed ? (m.isOwner ? 'Owner' : 'Joined') : 'Not joined yet'}</small></span><span class="bv num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'muted'}">${b === 0 ? 'settled' : money(b, cur, { sign: true })}</span></div>`;
+        }).join('')}
+    </section>`;
+}
+
+function renderTab() {
+    switch (S.tab) {
+        case 'balances': return renderBalancesTab();
+        case 'stats': return renderStatsTab();
+        case 'activity': return renderActivityTab();
+        default: return renderExpensesTab();
+    }
+}
+
+function bindTab() {
+    const q = $('#q');
+    if (q) q.addEventListener('input', () => { S.q = q.value; $('#xlist').innerHTML = renderExpenseList(); });
+    const cat = $('#catFilter');
+    if (cat) cat.addEventListener('change', () => { S.cat = cat.value; $('#xlist').innerHTML = renderExpenseList(); });
+    const simp = $('#simplify');
+    if (simp) simp.addEventListener('change', () => { S.simplify = simp.checked; localStorage.setItem('splitcount-simplify', simp.checked ? '1' : '0'); $('#tabBody').innerHTML = renderBalancesTab(); bindTab(); });
+}
+
+// ── Expenses tab
+function renderExpensesTab() {
+    const d = S.data;
+    if (!d.expenses.length) {
+        const solo = d.members.length < 2;
+        return `<div class="card"><div class="empty">
+            ${illo('c_receipt')}
+            <h3>No expenses yet</h3>
+            <p>${solo ? 'Invite your friends, then add the first expense. Splitting with yourself is no fun.' : 'Add the first expense and SplitCount works out who owes whom.'}</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+                ${solo ? `<button type="button" class="btn btn-primary btn-lg" data-act="share">${icon('link')}Invite friends</button><button type="button" class="btn btn-secondary btn-lg" data-act="add-member">${icon('plus')}Add someone</button>` : `<button type="button" class="btn btn-primary btn-lg" data-act="add-expense">${icon('plus')}Add an expense</button>`}
+            </div>
+        </div></div>`;
+    }
+    const usedCats = [...new Set(d.expenses.map((e) => e.category))];
+    return `
+    <div class="toolbar">
+        <label class="search"><span class="sr-only">Search expenses</span>${icon('search')}<input id="q" class="input" type="search" placeholder="Search expenses" value="${esc(S.q)}" autocomplete="off"></label>
+        <select id="catFilter" class="select" aria-label="Filter by category">
+            <option value="">All</option>
+            <option value="__mine" ${S.cat === '__mine' ? 'selected' : ''}>Involving me</option>
+            ${usedCats.map((c) => `<option value="${c}" ${S.cat === c ? 'selected' : ''}>${esc(catOf(c).l)}</option>`).join('')}
+        </select>
+    </div>
+    <div id="xlist">${renderExpenseList()}</div>`;
+}
+
+function renderExpenseList() {
+    const d = S.data; const cur = d.group.currency;
+    const q = S.q.trim().toLowerCase();
+    let list = d.expenses;
+    if (q) list = list.filter((e) => e.title.toLowerCase().includes(q) || nameOf(e.payerId, { you: false }).toLowerCase().includes(q) || (e.notes || '').toLowerCase().includes(q) || (CATS[e.category]?.l || '').toLowerCase().includes(q));
+    if (S.cat === '__mine') list = list.filter((e) => e.payerId === d.meId || e.shares.some((s) => s.m === d.meId));
+    else if (S.cat) list = list.filter((e) => e.category === S.cat);
+    if (!list.length) return `<div class="card"><div class="empty">${illo('search')}<h3>No matches</h3><p>Try a different search or filter.</p></div></div>`;
+    const days = [];
+    for (const e of list) { const last = days[days.length - 1]; if (last && last.date === e.date) last.items.push(e); else days.push({ date: e.date, items: [e] }); }
+    return days.map((day) => {
+        const sum = day.items.filter((e) => e.kind === 'expense').reduce((s, e) => s + e.amount, 0);
+        return `<div class="day-head"><span>${esc(dayLabel(day.date))}</span>${sum ? `<span class="num">${money(sum, cur)}</span>` : ''}</div>
+        <div class="x-list">${day.items.map(expenseRowHtml).join('')}</div>`;
+    }).join('');
+}
+
+function expenseRowHtml(e) {
+    const d = S.data; const cur = d.group.currency; const me = d.meId;
+    const cat = CATS[e.category] || CATS.other;
+    const mine = myShareOf(e);
+    const right = (label, amt, cls) => `<span class="x-right ${cls}"><span class="x-lbl">${label}</span>${amt != null ? `<span class="x-amt num">${money(amt, cur)}</span>` : ''}</span>`;
+    let sub, mineHtml;
+    if (e.kind === 'transfer') {
+        const to = e.shares[0]?.m;
+        sub = `${money(e.amount, cur)}${e.title && e.title !== 'Payment' ? ` · ${esc(e.title)}` : ''}`;
+        mineHtml = e.payerId === me ? right('you paid', e.amount, 'pos') : to === me ? right('you received', e.amount, 'neg') : right('payment', e.amount, 'muted');
+        return `<button type="button" class="x-row transfer" data-x="${esc(e.id)}">
+            ${catTile('transfer')}
+            <span class="x-main"><span class="x-title">${esc(nameOf(e.payerId))} paid ${esc(nameOf(to, { cap: false }))}</span><span class="x-sub num">${sub}</span></span>
+            ${mineHtml}
+        </button>`;
+    }
+    const fx = e.origCurrency !== cur ? ` (${esc(money(e.origAmount, e.origCurrency))})` : '';
+    if (e.kind === 'income') {
+        sub = `${esc(nameOf(e.payerId))} received ${money(e.amount, cur)}${fx}`;
+        if (e.payerId === me) { const owe = e.amount - mine; mineHtml = owe > 0 ? right('you owe', owe, 'neg') : right('just you', null, 'muted'); }
+        else mineHtml = mine ? right('you get', mine, 'pos') : right('not involved', null, 'muted');
+    } else {
+        sub = `${esc(nameOf(e.payerId))} paid ${money(e.amount, cur)}${fx}${e.tax ? ' · incl. tax' : ''}`;
+        if (e.payerId === me) { const lent = e.amount - mine; mineHtml = lent > 0 ? right('you lent', lent, 'pos') : right('just you', null, 'muted'); }
+        else mineHtml = mine ? right('you borrowed', mine, 'neg') : right('not involved', null, 'muted');
+    }
+    return `<button type="button" class="x-row" data-x="${esc(e.id)}">
+        ${catTile(e.category)}
+        <span class="x-main"><span class="x-title">${esc(e.title)}${e.kind === 'income' ? ' <span class="badge pos">Income</span>' : ''}</span><span class="x-sub num">${sub}</span></span>
+        ${mineHtml}
+    </button>`;
+}
+
+document.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-x]');
+    if (row && S.data) openExpenseDetail(row.dataset.x);
+});
+
+// ── Balances tab
+function renderBalancesTab() {
+    const d = S.data; const cur = d.group.currency;
+    if (d.members.length < 2) return `<div class="card"><div class="empty">${illo('users')}<h3>Just you so far</h3><p>Invite people to the group to start splitting.</p><button type="button" class="btn btn-primary" data-act="share">${icon('link')}Invite friends</button></div></div>`;
+    const bal = computeBalances();
+    const max = Math.max(1, ...Object.values(bal).map(Math.abs));
+    const sorted = [...d.members].sort((a, b) => bal[b.id] - bal[a.id]);
+    const txs = S.simplify ? simplifyDebts(bal) : pairwiseDebts();
+    const mineFirst = [...txs].sort((a, b) => ((b.from === d.meId || b.to === d.meId) ? 1 : 0) - ((a.from === d.meId || a.to === d.meId) ? 1 : 0));
+    return `
+    <div class="section-head"><h2>Balances</h2></div>
+    <div class="card bal-list">
+        ${sorted.map((m) => {
+            const b = bal[m.id] || 0; const w = Math.max(b ? 2 : 0, Math.round((Math.abs(b) / max) * 50));
+            return `<div class="bal-row">
+                <div class="bal-who">${av(m, 32)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}</span></div>
+                <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
+                    <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'settled' : money(b, cur, { sign: true })}</span></div>
+            </div>`;
+        }).join('')}
+    </div>
+    <div class="section-head"><h2>How to settle up</h2></div>
+    <div class="card" style="overflow:hidden">
+        ${txs.length ? mineFirst.map((t) => settleRow(t)).join('') : `<div class="empty" style="padding:32px 20px">${illo('check', 'pos')}<h3>All settled up</h3><p>Nobody owes anybody anything.</p></div>`}
+        <div class="toggle-row">
+            <div class="t"><strong>Simplify debts</strong><span>Combine debts into the fewest possible payments</span></div>
+            <label class="switch"><input type="checkbox" id="simplify" ${S.simplify ? 'checked' : ''} aria-label="Simplify debts"><span></span></label>
+        </div>
+    </div>`;
+}
+
+function settleRow(t) {
+    const d = S.data; const cur = d.group.currency; const mm = memberMap();
+    const mine = t.from === d.meId || t.to === d.meId;
+    const remind = t.to === d.meId && t.from !== d.meId;
+    return `<div class="settle-card ${mine ? 'mine' : ''}">
+        <div class="settle-flow">
+            ${av(mm[t.from], 36)}<span class="settle-arrow">${icon('right')}</span>${av(mm[t.to], 36)}
+            <div class="tx"><div><strong>${esc(nameOf(t.from))}</strong> ${t.from === d.meId ? 'owe' : 'owes'} <strong>${esc(nameOf(t.to, { cap: false }))}</strong></div><div class="amt num">${money(t.amount, cur)}</div></div>
+        </div>
+        <div class="settle-actions">
+            ${remind ? `<button type="button" class="btn btn-secondary btn-sm" data-act="remind" data-from="${esc(t.from)}" data-amt="${t.amount}">${icon('bell')}Remind</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" data-act="mark-paid" data-from="${esc(t.from)}" data-to="${esc(t.to)}" data-amt="${t.amount}">${icon('check')}Mark as paid</button>
+        </div>
+    </div>`;
+}
+
+ACTIONS['mark-paid'] = (el) => openExpenseEditor(null, { kind: 'transfer', payerId: el.dataset.from, toId: el.dataset.to, amount: majorStr(+el.dataset.amt, S.data.group.currency) });
+ACTIONS['remind'] = async (el) => {
+    const d = S.data; const who = d.members.find((m) => m.id === el.dataset.from);
+    const text = `Hi ${who.name.split(' ')[0]}! Friendly reminder: you owe me ${money(+el.dataset.amt, d.group.currency)} for “${d.group.name}”. Details: ${location.origin}/g/${d.group.id}/balances`;
+    if (canNativeShare() && isTouch() && await nativeShare({ text })) return;
+    copyWithFeedback(el, text, null, 'Reminder copied. Paste it in your chat');
+};
+ACTIONS['settle-up'] = () => {
+    const d = S.data;
+    const txs = simplifyDebts(computeBalances());
+    const mineTx = txs.filter((t) => t.from === d.meId || t.to === d.meId);
+    if (!txs.length) return toast("Everyone's settled up", { ic: 'sparkles' });
+    if (mineTx.length === 1 && mineTx[0].from === d.meId) {
+        const t = mineTx[0];
+        return openExpenseEditor(null, { kind: 'transfer', payerId: t.from, toId: t.to, amount: majorStr(t.amount, d.group.currency) });
+    }
+    navigate(`/g/${d.group.id}/balances`);
+};
+
+// ── Stats tab
+function renderStatsTab() {
+    const d = S.data; const cur = d.group.currency;
+    const exps = d.expenses.filter((e) => e.kind === 'expense');
+    if (!exps.length) return `<div class="card"><div class="empty">${illo('chart')}<h3>No stats yet</h3><p>Add a few expenses to see where the money goes.</p></div></div>`;
+    const t = groupTotals();
+    const byCat = {};
+    for (const e of exps) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
+    const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    const catMax = cats[0][1];
+    const per = d.members.map((m) => {
+        let paid = 0, share = 0;
+        for (const e of exps) { if (e.payerId === m.id) paid += e.amount; const s = e.shares.find((x) => x.m === m.id); if (s) share += s.c; }
+        return { m, paid, share };
+    }).sort((a, b) => b.share - a.share);
+    const ppMax = Math.max(1, ...per.flatMap((p) => [p.paid, p.share]));
+    // months
+    const byMonth = {};
+    for (const e of exps) { const k = e.date.slice(0, 7); byMonth[k] = (byMonth[k] || 0) + e.amount; }
+    const keys = Object.keys(byMonth).sort();
+    const months = [];
+    if (keys.length) {
+        let [y, mo] = keys[0].split('-').map(Number);
+        const [ey, em] = keys[keys.length - 1].split('-').map(Number);
+        while (y < ey || (y === ey && mo <= em)) { const k = `${y}-${String(mo).padStart(2, '0')}`; months.push([k, byMonth[k] || 0]); mo++; if (mo > 12) { mo = 1; y++; } }
+    }
+    const shownMonths = months.slice(-12);
+    const mMax = Math.max(1, ...shownMonths.map((x) => x[1]));
+    const days = new Set(exps.map((e) => e.date)).size;
+    const compact = (minor) => new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, notation: 'compact', maximumFractionDigits: 1 }).format(minor / 10 ** digits(cur));
+    return `
+    <div class="stat-tiles">
+        <div class="card stat-tile"><div class="l">Total group spending</div><div class="v num">${money(t.spent, cur)}</div><div class="s">${exps.length} expenses over ${days} day${days === 1 ? '' : 's'}</div></div>
+        <div class="card stat-tile"><div class="l">You paid</div><div class="v num">${money(t.myPaid, cur)}</div><div class="s">${t.spent ? Math.round((t.myPaid / t.spent) * 100) : 0}% of the total</div></div>
+        <div class="card stat-tile"><div class="l">Your share</div><div class="v num">${money(t.myShare, cur)}</div><div class="s">${t.spent ? Math.round((t.myShare / t.spent) * 100) : 0}% of the total</div></div>
+    </div>
+    ${shownMonths.length > 1 ? `<div class="section-head"><h2>Spending by month</h2></div>
+    <div class="card card-pad"><div class="months">${shownMonths.map(([k, v]) => `<div class="month"><div class="col" style="height:${Math.max(2, (v / mMax) * 100)}%" title="${money(v, cur)}"><span class="num">${v ? compact(v) : ''}</span></div><div class="m">${new Date(k + '-15').toLocaleDateString(undefined, { month: 'short' })}</div></div>`).join('')}</div></div>` : ''}
+    <div class="section-head"><h2>By category</h2></div>
+    <div class="card card-pad" style="padding-top:10px;padding-bottom:10px">
+        ${cats.map(([c, v]) => `<div class="bar-row">${catTile(c, 'x-ic sm')}<div><div class="lbl"><span>${esc(catOf(c).l)}</span><span class="num">${Math.round((v / t.spent) * 100)}%</span></div><div class="bar"><i style="width:${(v / catMax) * 100}%;background:${catOf(c).t}"></i></div></div><span class="val num">${money(v, cur)}</span></div>`).join('')}
+    </div>
+    <div class="section-head"><h2>Paid vs. share</h2></div>
+    <div class="card card-pad" style="padding-top:8px;padding-bottom:8px">
+        ${per.map((p) => `<div class="pp-row"><div class="pp-head">${av(p.m, 28)}<span class="nm">${esc(p.m.name)}${p.m.isMe ? ' <span class="badge primary">You</span>' : ''}</span></div>
+            <div class="pp-bars">
+                <div class="pp-bar"><span>Paid</span><div class="bar"><i class="paid" style="width:${(p.paid / ppMax) * 100}%"></i></div><span class="v num">${money(p.paid, cur)}</span></div>
+                <div class="pp-bar"><span>Share</span><div class="bar"><i class="share" style="width:${(p.share / ppMax) * 100}%"></i></div><span class="v num">${money(p.share, cur)}</span></div>
+            </div></div>`).join('')}
+    </div>`;
+}
+
+// ── Activity tab
+function renderActivityTab() {
+    if (!S.activity) return `<div class="card">${skeletonRows(5)}</div>`;
+    if (!S.activity.length) return `<div class="card"><div class="empty">${illo('clock')}<h3>No activity yet</h3></div></div>`;
+    const byName = Object.fromEntries(S.data.members.map((m) => [m.name, m]));
+    return `<div class="card" style="overflow:hidden">${S.activity.map((a) => `<div class="act-row">${av(byName[a.actor] || { name: a.actor, color: 0 }, 34)}<div class="tx"><div><strong>${esc(a.actor === (S.data.members.find((m) => m.isMe) || {}).name ? 'You' : a.actor)}</strong> ${esc(a.summary)}</div><div class="when" title="${esc(new Date(a.at).toLocaleString())}">${esc(ago(a.at))}</div></div></div>`).join('')}</div>
+    ${S.activityMore ? `<div style="text-align:center;margin-top:14px"><button type="button" class="btn btn-secondary" data-act="more-activity">Load older activity</button></div>` : ''}`;
+}
+async function loadActivity(more = false) {
+    try {
+        const before = more && S.activity?.length ? S.activity[S.activity.length - 1].id : '';
+        const r = await api('GET', `/api/groups/${encodeURIComponent(S.groupId)}/activity${before ? `?before=${before}` : ''}`);
+        S.activity = more ? [...(S.activity || []), ...r.items] : r.items;
+        S.activityMore = r.items.length === 50;
+        if (S.tab === 'activity' && $('#tabBody')) $('#tabBody').innerHTML = renderActivityTab();
+    } catch (e) { toastError(e); }
+}
+ACTIONS['more-activity'] = (btn) => withBusy(btn, () => loadActivity(true));
+
+// ════════════════════════════════════════════════════════════
+//  Expense detail
+// ════════════════════════════════════════════════════════════
+function openExpenseDetail(id) {
+    const d = S.data; const e = d.expenses.find((x) => x.id === id);
+    if (!e) return toast('That entry no longer exists');
+    const cur = d.group.currency; const mm = memberMap();
+    const catKey = e.kind === 'transfer' ? 'transfer' : e.category; const cat = catOf(catKey);
+    const isT = e.kind === 'transfer';
+    const title = isT ? `${nameOf(e.payerId)} paid ${nameOf(e.shares[0]?.m, { cap: false })}` : e.title;
+    const modeLabel = { equal: 'Split equally', amount: 'Split by exact amounts', percent: 'Split by percentage', shares: 'Split by shares' }[e.splitMode];
+    openSheet({
+        title: isT ? 'Payment' : e.kind === 'income' ? 'Income' : 'Expense',
+        body: `
+        <div class="xd-top">
+            ${catTile(catKey)}
+            <h3>${esc(title)}</h3>
+            <div class="amt num">${money(e.amount, cur)}</div>
+            ${e.origCurrency !== cur ? `<div class="sub num">${money(e.origAmount, e.origCurrency)} · 1 ${e.origCurrency} = ${(+e.rate).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${cur}</div>` : ''}
+            <div class="sub">${esc(fullDate(e.date))}</div>
+        </div>
+        ${e.notes ? `<div class="xd-notes">${esc(e.notes)}</div>` : ''}
+        ${isT ? `<dl class="kv"><dt>From</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>To</dt><dd>${esc(nameOf(e.shares[0]?.m))}</dd>${e.title !== 'Payment' ? `<dt>Note</dt><dd>${esc(e.title)}</dd>` : ''}</dl>` : `
+        ${e.tax ? `<dl class="kv"><dt>Subtotal</dt><dd class="num">${money(e.tax.subtotal, e.origCurrency)}</dd><dt>${esc(taxLabel(e.tax))}</dt><dd class="num">${money(e.tax.amount, e.origCurrency)}</dd><dt><strong>Total</strong></dt><dd class="num"><strong>${money(e.origAmount, e.origCurrency)}</strong></dd></dl>` : ''}
+        <dl class="kv"><dt>${e.kind === 'income' ? 'Received by' : 'Paid by'}</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>Category</dt><dd><span class="kv-cat" style="--tint:${cat.t}">${icon(cat.i)}${esc(cat.l)}</span></dd><dt>Split</dt><dd>${esc(modeLabel)}</dd></dl>
+        <div class="eyebrow" style="margin:4px 0 6px">${e.kind === 'income' ? 'Who gets what' : 'Who owes what'}</div>
+        <div class="xd-shares">${e.shares.map((s) => {
+            const inp = e.splitInput.find((x) => x.m === s.m);
+            const extra = e.splitMode === 'percent' ? ` · ${inp?.v}%` : e.splitMode === 'shares' ? ` · ${inp?.v} share${inp?.v === 1 ? '' : 's'}` : '';
+            const isPayer = s.m === e.payerId;
+            return `<div class="m-row">${av(mm[s.m], 32)}<span class="nm">${esc(nameOf(s.m))}<small>${isPayer ? (e.kind === 'income' ? 'received the money' : 'paid') + ' · ' : ''}share${extra}</small></span><span class="bv num">${money(s.c, cur)}</span></div>`;
+        }).join('')}</div>`}
+        <div class="xd-meta">Added by ${esc(e.createdBy || 'someone')} · ${esc(ago(e.createdAt))}${e.updatedAt > e.createdAt + 1000 ? `<br>Last edited by ${esc(e.updatedBy || 'someone')} · ${esc(ago(e.updatedAt))}` : ''}</div>`,
+        foot: `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}Delete</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-edit>${icon('edit')}Edit</button>`,
+        onMount(el, close) {
+            $('[data-edit]', el).addEventListener('click', () => { close(); openExpenseEditor(e.id); });
+            $('[data-del]', el).addEventListener('click', async () => { close(); await deleteExpense(e); });
+        },
+    });
+}
+
+async function deleteExpense(e) {
+    const ok = await confirmDialog({ title: `Delete “${e.kind === 'transfer' ? 'payment' : e.title}”?`, message: 'Balances will be recalculated for everyone in the group.', confirm: 'Delete', danger: true, ic: 'trash' });
+    if (!ok) return;
+    try {
+        setData(await api('DELETE', `/api/groups/${encodeURIComponent(S.groupId)}/expenses/${encodeURIComponent(e.id)}`));
+        toast(e.kind === 'transfer' ? 'Payment deleted' : `Deleted “${e.title}”`, {
+            action: 'Undo',
+            onAction: async () => {
+                try {
+                    setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/expenses`, {
+                        kind: e.kind, title: e.title, amount: majorStr(e.tax ? e.tax.subtotal : e.origAmount, e.origCurrency), currency: e.origCurrency, rate: e.rate,
+                        tax: e.tax ? { region: e.tax.region, rate: e.tax.region === 'custom' ? Math.round(e.tax.rate * 100000) / 1000 : undefined } : undefined,
+                        payerId: e.payerId, date: e.date, category: e.category, notes: e.notes, splitMode: e.splitMode,
+                        splits: e.splitInput.map((s) => ({ memberId: s.m, value: s.v })),
+                    }));
+                    toast('Restored');
+                } catch (ex) { toastError(ex); }
+            },
+        });
+    } catch (ex) { toastError(ex); }
+}
+
+// ════════════════════════════════════════════════════════════
+//  Expense editor
+// ════════════════════════════════════════════════════════════
+ACTIONS['add-expense'] = () => openExpenseEditor();
+
+function openExpenseEditor(id = null, preset = {}) {
+    const d = S.data; const gcur = d.group.currency;
+    if (!id && d.members.length < 2) {
+        toast('Add at least one more person to split with');
+        return openShare();
+    }
+    const ex = id ? d.expenses.find((x) => x.id === id) : null;
+    if (id && !ex) return toast('That entry no longer exists');
+    const ed = ex ? {
+        kind: ex.kind, title: ex.kind === 'transfer' && ex.title === 'Payment' ? '' : ex.title,
+        amount: majorStr(ex.origAmount, ex.origCurrency), currency: ex.origCurrency, rate: String(ex.rate),
+        payerId: ex.payerId, date: ex.date, category: ex.category, catTouched: true, notes: ex.notes,
+        mode: ex.splitMode, included: new Set(ex.splitInput.map((s) => s.m)),
+        values: Object.fromEntries(ex.splitInput.filter((s) => s.v !== undefined).map((s) => [s.m, String(s.v)])),
+        toId: ex.kind === 'transfer' ? ex.shares[0]?.m : null,
+        taxOn: !!ex.tax, taxRegion: ex.tax?.region || localStorage.getItem('splitcount-tax-region') || 'QC',
+        taxCustom: ex.tax?.region === 'custom' ? String(Math.round(ex.tax.rate * 100000) / 1000) : (localStorage.getItem('splitcount-tax-custom') || ''),
+    } : {
+        kind: 'expense', title: '', amount: '', currency: gcur, rate: '', payerId: d.meId, date: todayISO(), category: 'other', catTouched: false, notes: '',
+        mode: 'equal', included: new Set(d.members.map((m) => m.id)), values: {}, toId: null,
+        taxOn: localStorage.getItem(`splitcount-tax-on-${d.group.id}`) === '1',
+        taxRegion: localStorage.getItem('splitcount-tax-region') || 'QC', taxCustom: localStorage.getItem('splitcount-tax-custom') || '',
+        ...preset,
+    };
+    if (ex && ex.tax) ed.amount = majorStr(ex.tax.subtotal, ex.origCurrency); // edit the pre-tax amount
+    ed.autoFill = !ex; // values were generated by us (not typed), so they can be re-spread
+    if (ed.kind === 'transfer' && !ed.toId) ed.toId = d.members.find((m) => m.id !== ed.payerId)?.id;
+    if (!d.members.some((m) => m.id === ed.payerId)) ed.payerId = d.meId;
+
+    const title = id ? (ed.kind === 'transfer' ? 'Edit payment' : 'Edit expense') : (ed.kind === 'transfer' ? 'Record a payment' : 'Add expense');
+    const memberChips = (sel, attr) => d.members.map((m) => `<button type="button" class="chip" data-${attr}="${esc(m.id)}" aria-pressed="${sel === m.id}">${av(m, 28)}${esc(m.isMe ? 'You' : m.name)}</button>`).join('');
+
+    openSheet({
+        title, cls: 'wide',
+        body: `<form id="xf" novalidate autocomplete="off">
+            <div class="form-error" id="xErr"></div>
+            <div class="segmented kind-row" role="group" aria-label="Type">
+                <button type="button" data-kind="expense" aria-pressed="${ed.kind === 'expense'}">Expense</button>
+                <button type="button" data-kind="income" aria-pressed="${ed.kind === 'income'}">Income</button>
+                <button type="button" data-kind="transfer" aria-pressed="${ed.kind === 'transfer'}">Payment</button>
+            </div>
+            <div class="amount-box">
+                <select class="select cur" id="x-cur" aria-label="Currency">${CURRENCIES.map(([c]) => `<option value="${c}" ${c === ed.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>
+                <input id="x-amt" inputmode="decimal" placeholder="0.00" value="${esc(ed.amount)}" aria-label="Amount">
+            </div>
+            <div class="tax-row ${ed.taxOn ? 'on' : ''}" id="taxRow">
+                <label class="switch"><input type="checkbox" id="x-tax" ${ed.taxOn ? 'checked' : ''} aria-label="Add sales tax"><span></span></label>
+                <label for="x-tax" class="tax-lbl"><strong>Add sales tax</strong><span id="taxHint">${ed.taxOn ? 'Amount above is before tax' : 'Off: amount is the final total'}</span></label>
+                <div class="tax-controls">
+                    <select class="select tax-sel" id="x-taxreg" aria-label="Province">${Object.entries(TAXES).map(([k, t]) => `<option value="${k}" ${k === ed.taxRegion ? 'selected' : ''}>${k === 'custom' ? 'Custom rate…' : `${k} · ${t.d}`}</option>`).join('')}</select>
+                    <span class="tax-custom ${ed.taxRegion === 'custom' ? '' : 'hidden'}"><input class="input num" id="x-taxpct" inputmode="decimal" placeholder="0" value="${esc(ed.taxCustom)}" aria-label="Custom tax rate in percent"><span>%</span></span>
+                </div>
+                <div class="tax-sum num" id="taxSum"></div>
+            </div>
+            <div class="fx-row hidden" id="fxRow"><span>1 <strong id="fxFrom"></strong> =</span><input class="input num" id="x-rate" inputmode="decimal" placeholder="Rate" value="${esc(ed.rate)}" aria-label="Exchange rate"><span><strong>${gcur}</strong></span><span id="fxOut" class="num" style="margin-left:auto"></span></div>
+            <div id="nonTransfer">
+                <div class="field"><label for="x-title">${ed.kind === 'income' ? 'What was it?' : 'What was it for?'}</label><input class="input" id="x-title" maxlength="80" placeholder="e.g. Groceries, Dinner at Nonna's, Uber" value="${esc(ed.title)}"></div>
+                <div class="cat-scroll" id="catScroll" role="group" aria-label="Category">${Object.entries(CATS).filter(([k]) => k !== 'transfer').map(([k, c]) => `<button type="button" class="chip cat-chip" style="--tint:${c.t}" data-cat="${k}" aria-pressed="${ed.category === k}">${icon(c.i)}${c.l}</button>`).join('')}</div>
+            </div>
+            <div class="field"><label id="payerLbl">${ed.kind === 'income' ? 'Received by' : ed.kind === 'transfer' ? 'From' : 'Paid by'}</label><div class="payer-grid" id="payerGrid">${memberChips(ed.payerId, 'payer')}</div></div>
+            <div class="field ${ed.kind === 'transfer' ? '' : 'hidden'}" id="toField"><label>To</label><div class="payer-grid" id="toGrid">${memberChips(ed.toId, 'to')}</div></div>
+            <div class="row-2">
+                <div class="field"><label for="x-date">Date</label><input class="input" type="date" id="x-date" value="${esc(ed.date)}" max="2100-12-31"></div>
+                <div class="field" id="noteF"><label for="x-notes">Note <span class="muted" style="font-weight:500">(optional)</span></label><input class="input" id="x-notes" maxlength="500" value="${esc(ed.kind === 'transfer' ? ed.title : ed.notes)}" placeholder="${ed.kind === 'transfer' ? 'e.g. e-Transfer, cash' : 'Add details'}"></div>
+            </div>
+            <div id="splitSection" class="${ed.kind === 'transfer' ? 'hidden' : ''}">
+                <div class="split-head"><span class="label">${ed.kind === 'income' ? 'Shared with' : 'Split'}</span><button type="button" class="btn btn-ghost btn-sm" id="allNone">Select all</button></div>
+                <div class="segmented" role="group" aria-label="Split mode" style="margin-bottom:10px">
+                    <button type="button" data-mode="equal" aria-pressed="${ed.mode === 'equal'}">Equally</button>
+                    <button type="button" data-mode="amount" aria-pressed="${ed.mode === 'amount'}">Amounts</button>
+                    <button type="button" data-mode="percent" aria-pressed="${ed.mode === 'percent'}">%</button>
+                    <button type="button" data-mode="shares" aria-pressed="${ed.mode === 'shares'}">Shares</button>
+                </div>
+                <div class="split-list" id="splitList"></div>
+                <div class="split-foot" id="splitFoot"></div>
+            </div>
+        </form>`,
+        foot: `${id ? `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}<span class="hide-sm">Delete</span></button>` : ''}<span class="spacer"></span><button type="button" class="btn btn-secondary hide-sm" data-close>Cancel</button><button type="submit" form="xf" class="btn btn-primary btn-lg">${id ? 'Save changes' : ed.kind === 'transfer' ? 'Record payment' : 'Add'}</button>`,
+        onMount(el, close) {
+            const amtIn = $('#x-amt', el); const curSel = $('#x-cur', el); const rateIn = $('#x-rate', el);
+            const titleIn = $('#x-title', el);
+            const lastRateKey = (c) => `splitcount-rate-${c}-${gcur}`;
+
+            const updateFx = () => {
+                const fx = ed.currency !== gcur;
+                $('#fxRow', el).classList.toggle('hidden', !fx);
+                if (!fx) return;
+                $('#fxFrom', el).textContent = ed.currency;
+                const conv = convertedTotal();
+                $('#fxOut', el).textContent = conv != null ? `≈ ${money(conv, gcur)}` : '';
+            };
+            const curParts = () => (ed.taxOn && ed.kind !== 'transfer' ? taxParts(ed.taxRegion, ed.taxCustom) : null);
+            // Entered amount (pre-tax when tax is on) and the gross total, both in the expense currency's minor units.
+            const subtotalMinor = () => { const a = parseAmount(ed.amount); return a > 0 ? Math.round(a * 10 ** digits(ed.currency)) : null; };
+            const grossMinor = () => { const sub = subtotalMinor(); if (sub == null) return null; const parts = curParts(); return parts ? sub + taxAmount(sub, parts) : sub; };
+            const convertedTotal = () => {
+                const g = grossMinor();
+                if (g == null) return null;
+                if (ed.currency === gcur) return g;
+                const r = parseAmount(ed.rate);
+                if (!(r > 0)) return null;
+                return Math.round((g / 10 ** digits(ed.currency)) * r * 10 ** digits(gcur));
+            };
+            const updateTax = () => {
+                const row = $('#taxRow', el);
+                row.classList.toggle('hidden', ed.kind === 'transfer');
+                row.classList.toggle('on', ed.taxOn);
+                $('.tax-custom', el).classList.toggle('hidden', ed.taxRegion !== 'custom');
+                $('#taxHint', el).textContent = ed.taxOn ? 'Amount above is before tax' : 'Off: amount is the final total';
+                const sub = subtotalMinor(); const parts = curParts();
+                $('#taxSum', el).innerHTML = ed.taxOn && sub && parts
+                    ? `<span>${money(sub, ed.currency)}</span><span class="muted">+ ${money(taxAmount(sub, parts), ed.currency)} tax</span><strong>= ${money(sub + taxAmount(sub, parts), ed.currency)}</strong>`
+                    : (ed.taxOn && ed.taxRegion === 'custom' && !parts ? '<span class="muted">Enter the tax rate</span>' : '');
+            };
+
+            const preview = () => {
+                // returns { shares: {id: minor}, msg, ok }
+                const total = convertedTotal();
+                const inc = d.members.filter((m) => ed.included.has(m.id));
+                const res = { shares: {}, ok: false, msg: '' };
+                if (!inc.length) { res.msg = 'Select at least one person'; return res; }
+                let weights;
+                if (ed.mode === 'equal') weights = inc.map(() => 1);
+                else if (ed.mode === 'shares') weights = inc.map((m) => Math.max(0, parseAmount(ed.values[m.id] ?? '1') || 0));
+                else if (ed.mode === 'percent') {
+                    weights = inc.map((m) => Math.round((parseAmount(ed.values[m.id]) || 0) * 1000));
+                    const sum = weights.reduce((a, b) => a + b, 0) / 1000;
+                    const left = Math.round((100 - sum) * 1000) / 1000;
+                    res.msg = left === 0 ? `<span class="ok">${icon('check')}100%</span>` : `<span class="bad">${left > 0 ? `${left}% left` : `${-left}% over`}</span>`;
+                    res.ok = left === 0;
+                } else {
+                    const dg = digits(ed.currency);
+                    weights = inc.map((m) => Math.round((parseAmount(ed.values[m.id]) || 0) * 10 ** dg));
+                    const sum = weights.reduce((a, b) => a + b, 0);
+                    const want = Math.round((parseAmount(ed.amount) || 0) * 10 ** dg);
+                    const left = want - sum;
+                    const pre = curParts() ? ' (before tax)' : '';
+                    res.msg = left === 0 ? `<span class="ok">${icon('check')}Adds up${pre}</span>` : `<span class="bad">${money(Math.abs(left), ed.currency)} ${left > 0 ? 'left to assign' : 'over the total'}${pre}</span>`;
+                    res.ok = left === 0 && want > 0;
+                }
+                if (ed.mode === 'equal' || ed.mode === 'shares') res.ok = weights.some((w) => w > 0);
+                if (total != null) {
+                    const alloc = allocate(total, weights);
+                    if (alloc) inc.forEach((m, i) => { res.shares[m.id] = alloc[i]; });
+                }
+                return res;
+            };
+
+            const renderSplit = () => {
+                const list = $('#splitList', el);
+                const unit = ed.mode === 'percent' ? '%' : ed.mode === 'shares' ? '×' : ed.currency;
+                list.innerHTML = d.members.map((m) => {
+                    const on = ed.included.has(m.id);
+                    let input = '';
+                    if (ed.mode === 'amount' || ed.mode === 'percent') input = `<input class="input sinput num" data-v="${esc(m.id)}" inputmode="decimal" placeholder="${ed.mode === 'percent' ? '0 %' : '0.00'}" value="${esc(ed.values[m.id] ?? '')}" ${on ? '' : 'disabled'} aria-label="${esc(m.name)} ${unit}">`;
+                    if (ed.mode === 'shares') input = `<span class="stepper"><button type="button" class="icon-btn" data-step="-1" data-m="${esc(m.id)}" ${on ? '' : 'disabled'} aria-label="Fewer shares">${icon('minus')}</button><input class="input sinput num" data-v="${esc(m.id)}" inputmode="decimal" value="${esc(ed.values[m.id] ?? '1')}" ${on ? '' : 'disabled'} aria-label="${esc(m.name)} shares"><button type="button" class="icon-btn" data-step="1" data-m="${esc(m.id)}" ${on ? '' : 'disabled'} aria-label="More shares">${icon('plus')}</button></span>`;
+                    return `<div class="split-row ${on ? '' : 'off'}" data-row="${esc(m.id)}">
+                        <label class="check"><input type="checkbox" data-inc="${esc(m.id)}" ${on ? 'checked' : ''} aria-label="Include ${esc(m.name)}">${icon('check')}</label>
+                        ${av(m, 30)}<span class="nm" data-toggle="${esc(m.id)}">${esc(m.isMe ? `${m.name} (you)` : m.name)}</span>
+                        ${input}<span class="share num" data-share="${esc(m.id)}"></span>
+                    </div>`;
+                }).join('');
+                updatePreview();
+            };
+            const updatePreview = () => {
+                const p = preview();
+                for (const m of d.members) {
+                    const s = $(`[data-share="${CSS.escape(m.id)}"]`, el);
+                    if (s) s.textContent = ed.included.has(m.id) && p.shares[m.id] != null ? money(p.shares[m.id], gcur) : '–';
+                }
+                const n = ed.included.size;
+                const total = convertedTotal();
+                let left = '';
+                if (ed.mode === 'equal') left = n ? `${n} ${n === 1 ? 'person' : 'people'}${total ? ` · ${money(Math.floor(total / n), gcur)} each` : ''}` : '<span class="bad">Select at least one person</span>';
+                else if (ed.mode === 'shares') { const sum = d.members.filter((m) => ed.included.has(m.id)).reduce((a, m) => a + (parseAmount(ed.values[m.id] ?? '1') || 0), 0); left = `${sum} share${sum === 1 ? '' : 's'} total`; }
+                $('#splitFoot', el).innerHTML = `<span class="muted">${ed.mode === 'equal' || ed.mode === 'shares' ? left : (total ? `Total ${money(total, gcur)}${curParts() ? ' incl. tax' : ''}` : '')}</span><span>${ed.mode === 'percent' || ed.mode === 'amount' ? p.msg : ''}</span>`;
+                $('#allNone', el).textContent = ed.included.size === d.members.length ? 'Select none' : 'Select all';
+                updateFx();
+                updateTax();
+            };
+
+            // Spread percent / exact amounts evenly over the included people.
+            const autoSpread = () => {
+                const inc = d.members.filter((m) => ed.included.has(m.id));
+                if (!inc.length) return;
+                if (ed.mode === 'percent') {
+                    const alloc = allocate(10000, inc.map(() => 1));
+                    inc.forEach((m, i) => { ed.values[m.id] = String(alloc[i] / 100); });
+                } else if (ed.mode === 'amount') {
+                    const a = parseAmount(ed.amount); const dg = digits(ed.currency);
+                    if (a > 0) { const alloc = allocate(Math.round(a * 10 ** dg), inc.map(() => 1)); inc.forEach((m, i) => { ed.values[m.id] = (alloc[i] / 10 ** dg).toFixed(dg); }); }
+                    else inc.forEach((m) => { ed.values[m.id] = ''; });
+                }
+                d.members.forEach((m) => { if (!ed.included.has(m.id) && (ed.mode === 'percent' || ed.mode === 'amount')) ed.values[m.id] = ''; });
+            };
+
+            const setKind = (k) => {
+                ed.kind = k;
+                $$('[data-kind]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === k));
+                $('#nonTransfer', el).classList.toggle('hidden', k === 'transfer');
+                $('#splitSection', el).classList.toggle('hidden', k === 'transfer');
+                $('#toField', el).classList.toggle('hidden', k !== 'transfer');
+                $('#payerLbl', el).textContent = k === 'income' ? 'Received by' : k === 'transfer' ? 'From' : 'Paid by';
+                $('#x-notes', el).placeholder = k === 'transfer' ? 'e.g. e-Transfer, cash' : 'Add details';
+                updatePreview();
+                if (k === 'transfer' && (!ed.toId || ed.toId === ed.payerId)) {
+                    ed.toId = d.members.find((m) => m.id !== ed.payerId)?.id;
+                    $$('[data-to]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.to === ed.toId));
+                }
+                const sb = $('.sheet-foot .btn-primary', el);
+                if (!id) { sb.textContent = k === 'transfer' ? 'Record payment' : 'Add'; $('.sheet-head h2', el).textContent = k === 'transfer' ? 'Record a payment' : k === 'income' ? 'Add income' : 'Add expense'; }
+            };
+
+            el.addEventListener('click', (e) => {
+                const t = e.target;
+                let b;
+                if ((b = t.closest('[data-kind]'))) return setKind(b.dataset.kind);
+                if ((b = t.closest('[data-cat]'))) { ed.category = b.dataset.cat; ed.catTouched = true; $$('[data-cat]', el).forEach((x) => x.setAttribute('aria-pressed', x === b)); return; }
+                if ((b = t.closest('[data-payer]'))) {
+                    ed.payerId = b.dataset.payer; $$('[data-payer]', el).forEach((x) => x.setAttribute('aria-pressed', x === b));
+                    if (ed.kind === 'transfer' && ed.toId === ed.payerId) { ed.toId = d.members.find((m) => m.id !== ed.payerId)?.id; $$('[data-to]', el).forEach((x) => x.setAttribute('aria-pressed', x.dataset.to === ed.toId)); }
+                    return;
+                }
+                if ((b = t.closest('[data-to]'))) { if (b.dataset.to === ed.payerId) return toast("Can't pay yourself"); ed.toId = b.dataset.to; $$('[data-to]', el).forEach((x) => x.setAttribute('aria-pressed', x === b)); return; }
+                if ((b = t.closest('[data-mode]'))) {
+                    ed.mode = b.dataset.mode; $$('[data-mode]', el).forEach((x) => x.setAttribute('aria-pressed', x === b));
+                    // sensible defaults when switching: spread evenly
+                    const inc = d.members.filter((m) => ed.included.has(m.id));
+                    if (ed.mode === 'percent' || ed.mode === 'amount') { ed.autoFill = true; autoSpread(); }
+                    else if (ed.mode === 'shares') inc.forEach((m) => { const v = parseAmount(ed.values[m.id]); ed.values[m.id] = Number.isInteger(v) && v > 0 && v < 20 ? String(v) : '1'; });
+                    return renderSplit();
+                }
+                if ((b = t.closest('[data-toggle]'))) { const cb = $(`[data-inc="${CSS.escape(b.dataset.toggle)}"]`, el); cb.checked = !cb.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); return; }
+                if (t.closest('#allNone') && ed.autoFill && (ed.mode === 'percent' || ed.mode === 'amount')) {
+                    if (ed.included.size === d.members.length) ed.included.clear(); else d.members.forEach((m) => ed.included.add(m.id));
+                    autoSpread(); return renderSplit();
+                }
+                if ((b = t.closest('[data-step]'))) {
+                    const mid = b.dataset.m; const v = Math.max(0, (parseAmount(ed.values[mid] ?? '1') || 0) + Number(b.dataset.step));
+                    ed.values[mid] = String(v); $(`[data-v="${CSS.escape(mid)}"]`, el).value = v; return updatePreview();
+                }
+                if (t.closest('#allNone')) {
+                    if (ed.included.size === d.members.length) ed.included.clear(); else d.members.forEach((m) => ed.included.add(m.id));
+                    return renderSplit();
+                }
+                if (t.closest('[data-del]')) { close(); deleteExpense(ex); }
+            });
+            el.addEventListener('change', (e) => {
+                const cb = e.target.closest('[data-inc]');
+                if (!cb) return;
+                const mid = cb.dataset.inc;
+                if (cb.checked) ed.included.add(mid); else ed.included.delete(mid);
+                const row = cb.closest('.split-row'); row.classList.toggle('off', !cb.checked);
+                $$('input.sinput, [data-step]', row).forEach((x) => { x.disabled = !cb.checked; });
+                if (cb.checked && ed.mode === 'shares' && !ed.values[mid]) ed.values[mid] = '1';
+                if (ed.autoFill && (ed.mode === 'percent' || ed.mode === 'amount')) return renderSplit(autoSpread());
+                updatePreview();
+            });
+            el.addEventListener('input', (e) => {
+                const v = e.target.closest('[data-v]');
+                if (v) { ed.values[v.dataset.v] = v.value; if (ed.mode !== 'shares') ed.autoFill = false; updatePreview(); }
+            });
+            const respreadAmounts = debounce(() => { if (ed.autoFill && ed.mode === 'amount') { autoSpread(); renderSplit(); } }, 300);
+            amtIn.addEventListener('input', () => { ed.amount = amtIn.value; updatePreview(); respreadAmounts(); });
+            amtIn.addEventListener('blur', () => { const a = parseAmount(amtIn.value); if (a > 0) { amtIn.value = a.toFixed(digits(ed.currency)); ed.amount = amtIn.value; updatePreview(); } });
+            rateIn.addEventListener('input', () => { ed.rate = rateIn.value; updatePreview(); });
+            $('#x-tax', el).addEventListener('change', (e) => { ed.taxOn = e.target.checked; updatePreview(); if (ed.taxOn && ed.taxRegion === 'custom' && !ed.taxCustom) $('#x-taxpct', el).focus(); });
+            $('#x-taxreg', el).addEventListener('change', (e) => { ed.taxRegion = e.target.value; if (!ed.taxOn) { ed.taxOn = true; $('#x-tax', el).checked = true; } updatePreview(); if (ed.taxRegion === 'custom') $('#x-taxpct', el).focus(); });
+            $('#x-taxpct', el).addEventListener('input', (e) => { ed.taxCustom = e.target.value; updatePreview(); });
+            curSel.addEventListener('change', () => {
+                ed.currency = curSel.value;
+                if (ed.currency !== gcur && !ed.rate) { const last = localStorage.getItem(lastRateKey(ed.currency)); if (last) { ed.rate = last; rateIn.value = last; } }
+                if (ed.currency !== gcur) setTimeout(() => rateIn.focus(), 30);
+                if (ed.mode === 'amount') renderSplit(); else updatePreview();
+            });
+            if (titleIn) titleIn.addEventListener('input', () => {
+                ed.title = titleIn.value;
+                if (ed.catTouched) return;
+                const s = suggestCategory(ed.title) || 'other';
+                if (s !== ed.category) { ed.category = s; $$('[data-cat]', el).forEach((x) => x.setAttribute('aria-pressed', x.dataset.cat === s)); const btn = $(`[data-cat="${s}"]`, el); btn && btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+            });
+            renderSplit();
+            setKind(ed.kind);
+            setTimeout(() => { if (matchMedia('(hover: hover)').matches || !id) (ed.kind === 'transfer' || ed.amount === '' ? amtIn : titleIn).focus(); }, 80);
+
+            $('#xf', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const err = $('#xErr', el); err.textContent = '';
+                const fail = (msg, focus) => { err.textContent = msg; if (focus) focus.focus(); err.scrollIntoView({ block: 'nearest' }); };
+                ed.date = $('#x-date', el).value;
+                const note = $('#x-notes', el).value.trim();
+                const a = parseAmount(ed.amount);
+                if (!(a > 0)) return fail('Enter an amount', amtIn);
+                if (ed.currency !== gcur && !(parseAmount(ed.rate) > 0)) return fail(`Enter the exchange rate from ${ed.currency} to ${gcur}`, rateIn);
+                if (!ed.date) return fail('Pick a date', $('#x-date', el));
+                const body = { kind: ed.kind, amount: a, currency: ed.currency, rate: ed.currency !== gcur ? parseAmount(ed.rate) : 1, payerId: ed.payerId, date: ed.date };
+                if (ed.kind !== 'transfer' && ed.taxOn) {
+                    if (!curParts()) return fail('Enter the tax rate in %', $('#x-taxpct', el));
+                    if (ed.taxRegion === 'custom' && parseAmount(ed.taxCustom) > 30) return fail('Tax rate must be 30% or less', $('#x-taxpct', el));
+                    body.tax = { region: ed.taxRegion, rate: ed.taxRegion === 'custom' ? parseAmount(ed.taxCustom) : undefined };
+                }
+                if (ed.kind === 'transfer') {
+                    if (!ed.toId || ed.toId === ed.payerId) return fail('Choose who received the money');
+                    Object.assign(body, { title: note || 'Payment', notes: '', category: 'transfer', splitMode: 'equal', splits: [{ memberId: ed.toId }] });
+                } else {
+                    if (!ed.title.trim()) return fail('Add a short description', titleIn);
+                    const inc = d.members.filter((m) => ed.included.has(m.id));
+                    if (!inc.length) return fail('Select at least one person to split with');
+                    const p = preview();
+                    if ((ed.mode === 'percent' || ed.mode === 'amount') && !p.ok) return fail(ed.mode === 'percent' ? 'Percentages must add up to 100%' : `The amounts must add up to ${money(Math.round(a * 10 ** digits(ed.currency)), ed.currency)}${curParts() ? ' before tax' : ''}`);
+                    if (ed.mode === 'shares' && !p.ok) return fail('Give at least one person a share');
+                    Object.assign(body, {
+                        title: ed.title.trim(), notes: note, category: ed.category, splitMode: ed.mode,
+                        splits: inc.map((m) => ({ memberId: m.id, value: ed.mode === 'equal' ? undefined : (ed.mode === 'shares' ? parseAmount(ed.values[m.id] ?? '1') : parseAmount(ed.values[m.id]) || 0) })),
+                    });
+                }
+                if (ed.currency !== gcur) localStorage.setItem(lastRateKey(ed.currency), String(body.rate));
+                if (ed.kind !== 'transfer') {
+                    localStorage.setItem(`splitcount-tax-on-${d.group.id}`, ed.taxOn ? '1' : '0');
+                    if (ed.taxOn) { localStorage.setItem('splitcount-tax-region', ed.taxRegion); if (ed.taxRegion === 'custom') localStorage.setItem('splitcount-tax-custom', ed.taxCustom); }
+                }
+                await withBusy($('.sheet-foot .btn-primary', el), async () => {
+                    try {
+                        const path = `/api/groups/${encodeURIComponent(S.groupId)}/expenses${id ? `/${encodeURIComponent(id)}` : ''}`;
+                        setData(await api(id ? 'PUT' : 'POST', path, body));
+                        close();
+                        toast(id ? 'Saved' : ed.kind === 'transfer' ? 'Payment recorded' : ed.kind === 'income' ? 'Income added' : 'Expense added');
+                    } catch (ex) { fail(ex.message); }
+                });
+            });
+        },
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Share / invite
+// ════════════════════════════════════════════════════════════
+ACTIONS['share'] = () => openShare();
+function inviteUrl() { return `${location.origin}/join/${S.data.group.inviteCode}`; }
+function inviteMessage() { const g = S.data.group; return `Join “${g.name}” on SplitCount so we can split expenses: ${inviteUrl()}`; }
+const canNativeShare = () => typeof navigator.share === 'function';
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+// Copy with visible feedback on the button; if the clipboard is blocked, select the text so it can be copied by hand.
+async function copyWithFeedback(btn, text, selectEl, okMsg) {
+    const ok = await copyText(text);
+    if (ok) {
+        toast(okMsg || 'Copied');
+        if (btn && document.contains(btn)) {
+            const html = btn.innerHTML;
+            btn.classList.add('copied'); btn.innerHTML = `${icon('check')}Copied`;
+            setTimeout(() => { if (document.contains(btn)) { btn.classList.remove('copied'); btn.innerHTML = html; } }, 1800);
+        }
+        return true;
+    }
+    if (selectEl) {
+        if (selectEl.select) { selectEl.focus(); selectEl.select(); selectEl.setSelectionRange?.(0, text.length); }
+        else { const r = document.createRange(); r.selectNodeContents(selectEl); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+    }
+    toast(isTouch() ? 'Tap and hold the link to copy it' : 'Press Ctrl+C (⌘C) to copy the selected link', { ic: 'info' });
+    return false;
+}
+
+async function nativeShare(data) {
+    try { await navigator.share(data); return true; }
+    catch (e) { if (e && e.name === 'AbortError') return true; return false; }
+}
+
+function openShare(fresh = false) {
+    if (!S.data) return;
+    const d = S.data; const g = d.group;
+    const joined = d.members.filter((m) => m.claimed).length;
+    const native = canNativeShare();
+    openSheet({
+        title: fresh ? 'Your group is ready' : 'Invite people',
+        body: `
+        <div class="share-art">
+            <span class="g-emoji" style="--tint:${gTint(g.id)}">${esc(g.emoji)}</span>
+            <h3>${esc(g.name)}</h3>
+            <p>Anyone with this link can create a free account and join. They'll pick their name from the list, so expenses you've already added carry over.</p>
+        </div>
+        <label class="label" for="inviteUrl">Invite link</label>
+        <div class="link-box">
+            <span class="lb-ic">${icon('link')}</span>
+            <input id="inviteUrl" class="lb-input" readonly value="${esc(inviteUrl())}" aria-label="Invite link">
+            <button type="button" class="btn btn-sm ${native && isTouch() ? 'btn-secondary' : 'btn-primary'}" data-copy>${icon('copy')}Copy</button>
+        </div>
+        <div class="share-actions">
+            ${native ? `<button type="button" class="btn ${isTouch() ? 'btn-primary' : 'btn-secondary'}" data-native>${icon('share')}Share invite</button>` : ''}
+            <button type="button" class="btn btn-secondary" data-copy-msg>${icon('send')}Copy message</button>
+        </div>
+        <ol class="steps"><li>Send the link to your group chat</li><li>Friends sign up or log in, then tap their name</li><li>Everyone sees the same expenses and balances, live</li></ol>
+        <div class="section-head" style="margin:24px 0 6px"><h2>People</h2><span class="muted" style="font-size:13px">${joined} of ${d.members.length} joined</span></div>
+        ${d.members.map((m) => `<div class="member-edit">${av(m, 32)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}</span>${m.claimed ? `<span class="badge pos">${icon('check')}Joined</span>` : '<span class="badge warn">Not joined yet</span>'}</div>`).join('')}
+        <form id="addMemberForm" class="input-group" style="margin-top:12px"><input class="input" id="newMember" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary">${icon('plus')}Add</button></form>
+        ${g.isOwner ? `<div class="danger-zone"><button type="button" class="btn btn-ghost btn-sm" data-reset>${icon('refresh')}Reset invite link</button><span class="muted" style="font-size:12.5px;align-self:center;flex:1;min-width:200px">The old link stops working. People already in the group stay.</span></div>` : ''}`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-primary" data-close>Done</button>`,
+        onMount(el, close) {
+            const input = $('#inviteUrl', el);
+            input.addEventListener('focus', () => input.select());
+            input.addEventListener('click', () => input.select());
+            $('[data-copy]', el).addEventListener('click', (e) => copyWithFeedback(e.currentTarget, inviteUrl(), input, 'Invite link copied'));
+            $('[data-copy-msg]', el).addEventListener('click', (e) => copyWithFeedback(e.currentTarget, inviteMessage(), input, 'Invite message copied. Paste it in your chat'));
+            const n = $('[data-native]', el);
+            if (n) n.addEventListener('click', async (e) => {
+                const btn = e.currentTarget;
+                const ok = await nativeShare({ title: `Join ${g.name} on SplitCount`, text: `Join “${g.name}” on SplitCount so we can split expenses:`, url: inviteUrl() });
+                if (!ok) copyWithFeedback(btn, inviteUrl(), input, 'Sharing unavailable, so the link was copied instead');
+            });
+            const r = $('[data-reset]', el);
+            if (r) r.addEventListener('click', async () => {
+                const ok = await confirmDialog({ title: 'Reset invite link?', message: "The current link will stop working. You'll need to share the new link with anyone who hasn't joined yet.", confirm: 'Reset link', ic: 'refresh' });
+                if (!ok) return;
+                try { setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/invite/reset`)); input.value = inviteUrl(); toast('New invite link created'); } catch (ex) { toastError(ex); }
+            });
+            $('#addMemberForm', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const name = $('#newMember', el).value.trim(); if (!name) return;
+                try { setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/members`, { name })); close(); toast(`Added ${name}`); openShare(); } catch (ex) { toastError(ex); }
+            });
+        },
+    });
+}
+ACTIONS['add-member'] = async () => {
+    const name = await promptDialog({ title: 'Add someone', label: 'Name', confirm: 'Add', placeholder: 'e.g. Alex' });
+    if (!name) return;
+    try { setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/members`, { name })); toast(`Added ${name}. Invite them with the link so they can join.`); } catch (e) { toastError(e); }
+};
+
+// ════════════════════════════════════════════════════════════
+//  Group settings
+// ════════════════════════════════════════════════════════════
+ACTIONS['group-settings'] = () => openGroupSettings();
+function openGroupSettings() {
+    const d = S.data; const g = d.group;
+    let emoji = g.emoji;
+    const hasExp = d.expenses.length > 0;
+    const bal = computeBalances();
+    openSheet({
+        title: 'Group settings', cls: 'wide',
+        body: `
+        <form id="gsForm">
+            <div class="form-error" id="gsErr"></div>
+            <div class="field"><label for="gs-name">Group name</label>
+                <div class="input-group"><button type="button" class="g-emoji" id="gs-emoji-btn" style="height:46px;width:46px;border-radius:12px" aria-label="Change icon">${esc(emoji)}</button><input class="input" id="gs-name" maxlength="60" value="${esc(g.name)}"></div>
+            </div>
+            <div class="field hidden" id="gs-emoji-wrap"><div class="emoji-grid">${GROUP_EMOJI.map((e) => `<button type="button" data-e="${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
+            <div class="field"><label for="gs-cur">Currency</label><select class="select" id="gs-cur" ${hasExp ? 'disabled' : ''}>${CURRENCIES.map(([c, n]) => `<option value="${c}" ${c === g.currency ? 'selected' : ''}>${c} · ${esc(n)}</option>`).join('')}</select>
+            ${hasExp ? '<span class="hint">Locked because the group has expenses. You can still add individual expenses in another currency.</span>' : ''}</div>
+        </form>
+        <div class="section-head" style="margin:22px 0 4px"><h2>People</h2><button type="button" class="btn btn-ghost btn-sm" data-share>${icon('link')}Invite link</button></div>
+        <div id="gsMembers">${d.members.map((m) => `<div class="member-edit">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.isOwner ? 'Owner' : m.claimed ? 'Joined' : 'Not joined yet'}${bal[m.id] ? ` · ${bal[m.id] > 0 ? 'is owed' : 'owes'} ${money(bal[m.id], g.currency, { abs: true })}` : ''}</small></span>
+            <button type="button" class="icon-btn sm" data-rename="${esc(m.id)}" aria-label="Rename ${esc(m.name)}">${icon('edit')}</button>
+            ${m.isMe ? '' : `<button type="button" class="icon-btn sm" data-remove="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">${icon('trash')}</button>`}</div>`).join('')}</div>
+        <form id="gsAdd" class="input-group" style="margin-top:10px"><input class="input" id="gs-new" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary">${icon('plus')}Add</button></form>
+        <div class="section-head" style="margin:24px 0 8px"><h2>Data</h2></div>
+        <a class="btn btn-secondary" href="/api/groups/${esc(g.id)}/export.csv" download>${icon('download')}Export as CSV (spreadsheet)</a>
+        <div class="danger-zone">
+            <button type="button" class="btn btn-danger-ghost" data-leave>${icon('door')}Leave group</button>
+            ${g.isOwner ? `<button type="button" class="btn btn-danger-ghost" data-delete>${icon('trash')}Delete group</button>` : ''}
+        </div>`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Close</button><button type="submit" form="gsForm" class="btn btn-primary">Save</button>`,
+        onMount(el, close) {
+            $('#gs-emoji-btn', el).addEventListener('click', () => $('#gs-emoji-wrap', el).classList.toggle('hidden'));
+            $('#gs-emoji-wrap', el).addEventListener('click', (e) => {
+                const b = e.target.closest('[data-e]'); if (!b) return;
+                emoji = b.dataset.e; $('#gs-emoji-btn', el).textContent = emoji;
+                $$('[data-e]', el).forEach((x) => x.setAttribute('aria-pressed', x === b));
+                $('#gs-emoji-wrap', el).classList.add('hidden');
+            });
+            $('#gsForm', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const body = { name: $('#gs-name', el).value.trim(), emoji };
+                if (!hasExp) body.currency = $('#gs-cur', el).value;
+                if (!body.name) { $('#gsErr', el).textContent = 'Group name is required'; return; }
+                await withBusy($('.sheet-foot .btn-primary', el), async () => {
+                    try { setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}`, body)); close(); toast('Group updated'); }
+                    catch (ex) { $('#gsErr', el).textContent = ex.message; }
+                });
+            });
+            $('#gsAdd', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const name = $('#gs-new', el).value.trim(); if (!name) return;
+                try { setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/members`, { name })); close(); toast(`Added ${name}`); openGroupSettings(); } catch (ex) { toastError(ex); }
+            });
+            el.addEventListener('click', async (e) => {
+                let b;
+                if (e.target.closest('[data-share]')) { close(); return openShare(); }
+                if ((b = e.target.closest('[data-rename]'))) {
+                    const m = d.members.find((x) => x.id === b.dataset.rename);
+                    const name = await promptDialog({ title: `Rename ${m.name}`, label: 'Name', value: m.name });
+                    if (!name || name === m.name) return;
+                    try { setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(m.id)}`, { name })); close(); openGroupSettings(); toast('Renamed'); } catch (ex) { toastError(ex); }
+                }
+                if ((b = e.target.closest('[data-remove]'))) {
+                    const m = d.members.find((x) => x.id === b.dataset.remove);
+                    const ok = await confirmDialog({ title: `Remove ${m.name}?`, message: m.claimed ? `${m.name} will lose access to this group.` : 'They can be added again later.', confirm: 'Remove', danger: true, ic: 'userMinus' });
+                    if (!ok) return;
+                    try { setData(await api('DELETE', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(m.id)}`)); close(); openGroupSettings(); toast(`Removed ${m.name}`); } catch (ex) { toastError(ex); }
+                }
+                if (e.target.closest('[data-leave]')) {
+                    const others = d.members.filter((m) => m.claimed && !m.isMe).length;
+                    const myBal = bal[d.meId] || 0;
+                    const ok = await confirmDialog({
+                        title: `Leave ${g.name}?`,
+                        message: !others ? "You're the only person who has joined, so leaving will permanently delete the group and all its expenses." : `Your name and expenses stay in the group so balances remain correct${myBal ? ` (you currently ${myBal > 0 ? 'are owed' : 'owe'} ${money(myBal, g.currency, { abs: true })})` : ''}. You can rejoin with the invite link.`,
+                        confirm: !others ? 'Leave and delete' : 'Leave group', danger: true, ic: 'door',
+                    });
+                    if (!ok) return;
+                    try { await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/leave`); close(); stopLive(); S.groups = null; toast(`You left ${g.name}`); navigate('/'); } catch (ex) { toastError(ex); }
+                }
+                if (e.target.closest('[data-delete]')) {
+                    const ok = await confirmDialog({ title: `Delete ${g.name}?`, message: `This permanently deletes the group and all ${d.expenses.length} entries for everyone. This can't be undone.`, confirm: 'Delete forever', danger: true, ic: 'trash' });
+                    if (!ok) return;
+                    try { await api('DELETE', `/api/groups/${encodeURIComponent(S.groupId)}`); close(); stopLive(); S.groups = null; toast('Group deleted'); navigate('/'); } catch (ex) { toastError(ex); }
+                }
+            });
+        },
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Boot
+// ════════════════════════════════════════════════════════════
+(async function boot() {
+    applyTheme();
+    try { S.user = (await api('GET', '/api/me')).user; }
+    catch (e) {
+        $('#app').innerHTML = `<main class="page page-narrow"><div class="card" style="margin-top:40px"><div class="empty">${illo('wifiOff', 'warn')}<h3>Can't connect</h3><p>${esc(e.message)}</p><button type="button" class="btn btn-primary" id="retry">Try again</button></div></div></main>`;
+        $('#retry').addEventListener('click', () => location.reload());
+        return;
+    }
+    route();
+})();

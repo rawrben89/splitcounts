@@ -1,0 +1,29 @@
+# SplitCount: app + SQLite volume.
+#   docker compose up -d --build                      # LAN only: http://<host>:8097
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build   # + Cloudflare Tunnel
+name: splitcount
+
+services:
+  app:
+    build: .
+    image: splitcount:latest
+    container_name: splitcount
+    restart: unless-stopped
+    ports:
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8097}:8097"
+    environment:
+      # auto: Secure cookies when the request came over HTTPS (Cloudflare / Caddy). 1 = always, 0 = never.
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    networks: [splitcount]
+
+volumes:
+  data:
+
+networks:
+  splitcount:
