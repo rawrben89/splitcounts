@@ -749,7 +749,7 @@ async function viewAdmin() {
                 <div class="segmented adm-filter" role="group" aria-label="Filter">
                     ${[['all', 'All'], ['active', 'Active'], ['disabled', 'Disabled']].map(([k, l]) => `<button type="button" data-af="${k}" aria-pressed="${AD.filter === k}">${l}</button>`).join('')}
                 </div>
-                <button type="button" class="btn btn-primary" id="admAdd">${icon('userPlus')}<span>Add user</span></button>
+                <button type="button" class="btn btn-primary" id="admAdd">${icon('userPlus')}<span>Add<span class="hide-sm"> user</span></span></button>
             </div>
             <div class="card adm-list" id="admList"><div class="adm-empty">Loading…</div></div>
         </main>`;
@@ -775,7 +775,8 @@ function renderAdmin() {
     $('#admList').innerHTML = list.length ? list.map((u) => `<button type="button" class="adm-row" data-uid="${esc(u.id)}">
             ${av({ name: u.name, color: 0 }, 40)}
             <span class="adm-main"><span class="adm-name">${esc(u.name)}${u.isAdmin ? ' <span class="badge primary">Admin</span>' : ''}${u.disabled ? ' <span class="badge neg">Disabled</span>' : ''}${u.id === S.user.id ? ' <span class="badge">You</span>' : ''}</span>
-                <span class="adm-email">${esc(u.email)}</span></span>
+                <span class="adm-email">${esc(u.email)}</span>
+                <span class="adm-sub">${u.groups} group${u.groups === 1 ? '' : 's'} · ${u.lastSeen ? `Active ${esc(ago(u.lastSeen).replace(/^Just now$/, 'just now'))}` : 'Never active'}</span></span>
             <span class="adm-meta"><span>${u.groups} group${u.groups === 1 ? '' : 's'}</span><span class="muted">${u.lastSeen ? `Active · ${esc(ago(u.lastSeen))}` : 'Never active'}</span></span>
             <span class="adm-chev">${icon('right')}</span>
         </button>`).join('') : `<div class="adm-empty">${AD.q ? 'No users match your search.' : 'No users in this view.'}</div>`;
@@ -1359,7 +1360,7 @@ function renderGroup() {
     // mobile: hero above content on expenses & balances
     if (window.matchMedia('(max-width: 960px)').matches) {
         const side = $('.g-side'); const main = $('.g-main');
-        if (S.tab === 'expenses' || S.tab === 'balances') main.prepend(side); else side.remove();
+        if (S.tab === 'expenses') main.prepend(side); else side.remove();
         side.style.marginBottom = '18px';
     }
     bindTab();
@@ -1529,24 +1530,48 @@ function renderBalancesTab() {
     const txs = settlePlan();
     const myUnit = unitOf(d.meId);
     const isMine = (t) => t.from === myUnit || t.to === myUnit;
-    const mineFirst = [...txs].sort((a, b) => (isMine(b) ? 1 : 0) - (isMine(a) ? 1 : 0));
     const couples = hasCouples();
+    const myBal = bal[myUnit] || 0;
+    const iOwe = txs.filter((t) => t.from === myUnit);
+    const owedMe = txs.filter((t) => t.to === myUnit);
+    const others = txs.filter((t) => !isMine(t));
+    const nOwed = units.filter((u) => (bal[u] || 0) > 0).length; const nOwe = units.filter((u) => (bal[u] || 0) < 0).length;
+    const youRow = (t) => {
+        const pay = t.from === myUnit; const other = pay ? t.to : t.from;
+        return `<div class="yb-row">${unitAv(other, 40)}
+            <span class="yb-tx"><strong>${pay ? `Pay ${esc(unitName(other, { cap: false }))}` : `${esc(unitName(other))} ${other.includes('+') ? 'owe' : 'owes'} you`}</strong><span class="num ${pay ? 'neg' : 'pos'}">${money(t.amount, cur)}</span></span>
+            ${pay ? `<button type="button" class="btn btn-primary btn-sm" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}Pay</button>`
+                  : `<span class="yb-acts"><button type="button" class="icon-btn sm" data-act="remind" data-from="${esc(t.from)}" data-amt="${t.amount}" aria-label="Send a reminder">${icon('bell')}</button><button type="button" class="btn btn-secondary btn-sm" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}Received</button></span>`}
+        </div>`;
+    };
     return `
-    <div class="section-head"><h2>Balances</h2></div>
+    <section class="yb-card ${myBal > 0 ? 'is-pos' : myBal < 0 ? 'is-neg' : 'is-zero'}">
+        <div class="yb-head">
+            <span class="yb-ic">${icon(myBal > 0 ? 'up' : myBal < 0 ? 'down' : 'check')}</span>
+            <div style="min-width:0"><div class="yb-l">${myBal > 0 ? 'You are owed' : myBal < 0 ? 'You owe' : 'Your balance'}</div><div class="yb-amt num">${myBal ? money(myBal, cur, { abs: true }) : 'All settled up'}</div></div>
+        </div>
+        ${iOwe.length || owedMe.length ? `<div class="yb-list">${[...iOwe, ...owedMe].map(youRow).join('')}</div>` : `<p class="yb-empty">${txs.length ? 'You have nothing to pay or collect.' : 'Nobody in this group owes anything.'}</p>`}
+    </section>
+    <div class="section-head"><h2>Everyone</h2><span class="bal-sum">${nOwed ? `<span class="pos">${nOwed} owed</span>` : ''}${nOwe ? `<span class="neg">${nOwe} owe${nOwe === 1 ? 's' : ''}</span>` : ''}</span></div>
     <div class="card bal-list ${units.some((u) => u.includes('+')) ? 'has-couples' : ''}">
         ${units.map((u) => {
             const b = bal[u] || 0; const w = Math.max(b ? 2 : 0, Math.round((Math.abs(b) / max) * 50));
             const ms = unitMembers(u); const pair = ms.length > 1;
-            return `<div class="bal-row ${pair ? 'couple' : ''}">
+            return `<div class="bal-row ${pair ? 'couple' : ''} ${u === myUnit ? 'me' : ''}">
                 <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}Couple</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ' <span class="badge primary">You</span>' : ''}`}</span><span class="bal-amt num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'Settled' : money(b, cur, { sign: true })}</span></div>
                 <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
                     <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'Settled' : money(b, cur, { sign: true })}</span></div>
             </div>`;
         }).join('')}
     </div>
-    <div class="section-head"><h2>How to settle up</h2></div>
+    ${others.length ? `<div class="section-head"><h2>Other payments</h2><span class="bal-sum"><span>${others.length} to settle</span></span></div>
+    <div class="card op-list">${others.map((t) => `<div class="op-row">
+        <span class="op-avs">${unitAv(t.from, 30)}<span class="op-arrow">${icon('right')}</span>${unitAv(t.to, 30)}</span>
+        <span class="op-tx"><span><strong>${esc(unitName(t.from))}</strong> pays <strong>${esc(unitName(t.to, { cap: false }))}</strong></span><span class="num">${money(t.amount, cur)}</span></span>
+        <button type="button" class="icon-btn sm op-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="Mark as paid">${icon('check')}</button>
+    </div>`).join('')}</div>` : ''}
+    <div class="section-head"><h2>Options</h2></div>
     <div class="card" style="overflow:hidden">
-        ${txs.length ? mineFirst.map((t) => settleRow(t)).join('') : `<div class="empty" style="padding:32px 20px">${illo('check', 'pos')}<h3>All settled up</h3><p>There are no outstanding balances.</p></div>`}
         <div class="toggle-row">
             <div class="t"><strong>Simplify debts</strong><span>Reduce the number of payments needed to settle</span></div>
             <label class="switch"><input type="checkbox" id="simplify" ${S.simplify ? 'checked' : ''} aria-label="Simplify debts"><span></span></label>
@@ -1555,24 +1580,6 @@ function renderBalancesTab() {
             <div class="t"><strong>Combine couples</strong><span>Couples settle their balance as a single party</span></div>
             <label class="switch"><input type="checkbox" id="combine" ${S.combine ? 'checked' : ''} aria-label="Combine couples"><span></span></label>
         </div>` : `<div class="toggle-row"><div class="t"><strong>Couples</strong><span>Link two members so they settle as one party</span></div><button type="button" class="btn btn-secondary btn-sm" data-act="couples">${icon('heart')}Set up</button></div>`}
-    </div>`;
-}
-
-function settleRow(t) {
-    const d = S.data; const cur = d.group.currency;
-    const myUnit = unitOf(d.meId);
-    const mine = t.from === myUnit || t.to === myUnit;
-    const remind = t.to === myUnit && t.from !== myUnit;
-    const plural = t.from === d.meId || t.from.includes('+');
-    return `<div class="settle-card ${mine ? 'mine' : ''}">
-        <div class="settle-flow">
-            ${unitAv(t.from, 36)}<span class="settle-arrow">${icon('right')}</span>${unitAv(t.to, 36)}
-            <div class="tx"><div><strong>${esc(unitName(t.from))}</strong> ${plural ? 'owe' : 'owes'} <strong>${esc(unitName(t.to, { cap: false }))}</strong></div><div class="amt num">${money(t.amount, cur)}</div></div>
-        </div>
-        <div class="settle-actions">
-            ${remind ? `<button type="button" class="btn btn-secondary btn-sm" data-act="remind" data-from="${esc(t.from)}" data-amt="${t.amount}">${icon('bell')}Remind</button>` : ''}
-            <button type="button" class="btn btn-primary btn-sm" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}Mark as paid</button>
-        </div>
     </div>`;
 }
 
@@ -1626,25 +1633,54 @@ function renderStatsTab() {
     const mMax = Math.max(1, ...shownMonths.map((x) => x[1]));
     const days = new Set(exps.map((e) => e.date)).size;
     const compact = (minor) => new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, notation: 'compact', maximumFractionDigits: 1 }).format(minor / 10 ** digits(cur));
+    // Daily spending when everything falls within one month
+    const byDay = {};
+    for (const e of exps) byDay[e.date] = (byDay[e.date] || 0) + e.amount;
+    const dayKeys = Object.keys(byDay).sort();
+    const dayCols = [];
+    if (shownMonths.length <= 1 && dayKeys.length > 1) {
+        const d0 = new Date(dayKeys[0] + 'T12:00'); const d1 = new Date(dayKeys[dayKeys.length - 1] + 'T12:00');
+        for (let x = new Date(Math.max(d0, d1 - 20 * 864e5)); x <= d1; x = new Date(+x + 864e5)) { const k = x.toISOString().slice(0, 10); dayCols.push([k, byDay[k] || 0]); }
+    }
+    const dMax = Math.max(1, ...dayCols.map((x) => x[1]));
+    const pct = (v) => (t.spent ? Math.round((v / t.spent) * 100) : 0);
+    // Donut of categories (conic gradient)
+    let acc = 0;
+    const stops = cats.map(([c, v]) => { const from = acc; acc += (v / t.spent) * 100; return `${catOf(c).t} ${from.toFixed(2)}% ${acc.toFixed(2)}%`; }).join(', ');
+    const biggest = exps.reduce((m, e) => (e.amount > m.amount ? e : m), exps[0]);
+    const avgPP = Math.round(t.spent / Math.max(1, d.members.length));
     return `
-    <div class="stat-tiles">
-        <div class="card stat-tile"><div class="l">Total group spending</div><div class="v num">${money(t.spent, cur)}</div><div class="s">${exps.length} expenses over ${days} day${days === 1 ? '' : 's'}</div></div>
-        <div class="card stat-tile"><div class="l">You paid</div><div class="v num">${money(t.myPaid, cur)}</div><div class="s">${t.spent ? Math.round((t.myPaid / t.spent) * 100) : 0}% of the total</div></div>
-        <div class="card stat-tile"><div class="l">Your share</div><div class="v num">${money(t.myShare, cur)}</div><div class="s">${t.spent ? Math.round((t.myShare / t.spent) * 100) : 0}% of the total</div></div>
+    <section class="card st-summary">
+        <div class="st-donut" style="--stops:${stops}" role="img" aria-label="Spending by category"><div class="st-donut-in"><span class="num">${cats.length}</span><small>${cats.length === 1 ? 'Category' : 'Categories'}</small></div></div>
+        <div class="st-sum-main">
+            <div class="eyebrow">Total group spending</div>
+            <div class="st-total num">${money(t.spent, cur)}</div>
+            <div class="st-sub">${exps.length} expense${exps.length === 1 ? '' : 's'} over ${days} day${days === 1 ? '' : 's'}</div>
+            <div class="st-facts">
+                <div><span class="l">Per person</span><strong class="num">${money(avgPP, cur)}</strong></div>
+                <div><span class="l">Largest expense</span><strong class="num" title="${esc(biggest.title)}">${money(biggest.amount, cur)}</strong><small>${esc(biggest.title)}</small></div>
+            </div>
+        </div>
+    </section>
+    <div class="st-pair">
+        <div class="card st-me"><div class="st-me-top"><span class="st-me-ic pay">${icon('coins')}</span><span class="l">You paid</span></div><div class="v num">${money(t.myPaid, cur)}</div><div class="st-meter"><i style="width:${pct(t.myPaid)}%"></i></div><div class="s">${pct(t.myPaid)}% of the total</div></div>
+        <div class="card st-me"><div class="st-me-top"><span class="st-me-ic share">${icon('percent')}</span><span class="l">Your share</span></div><div class="v num">${money(t.myShare, cur)}</div><div class="st-meter share"><i style="width:${pct(t.myShare)}%"></i></div><div class="s">${pct(t.myShare)}% of the total</div></div>
     </div>
     ${shownMonths.length > 1 ? `<div class="section-head"><h2>Spending by month</h2></div>
     <div class="card card-pad"><div class="months">${shownMonths.map(([k, v]) => `<div class="month"><div class="col" style="height:${Math.max(2, (v / mMax) * 100)}%" title="${money(v, cur)}"><span class="num">${v ? compact(v) : ''}</span></div><div class="m">${new Date(k + '-15').toLocaleDateString(undefined, { month: 'short' })}</div></div>`).join('')}</div></div>` : ''}
+    ${dayCols.length > 1 ? `<div class="section-head"><h2>Spending by day</h2></div>
+    <div class="card card-pad"><div class="months days">${dayCols.map(([k, v]) => { const dt = new Date(k + 'T12:00'); return `<div class="month${v ? '' : ' empty'}"><div class="col" style="height:${v ? Math.max(4, (v / dMax) * 100) : 2}%" title="${esc(dt.toLocaleDateString())}: ${money(v, cur)}"><span class="num">${v ? compact(v) : ''}</span></div><div class="m">${dt.getDate()}</div></div>`; }).join('')}</div></div>` : ''}
     <div class="section-head"><h2>By category</h2></div>
-    <div class="card card-pad" style="padding-top:10px;padding-bottom:10px">
-        ${cats.map(([c, v]) => `<div class="bar-row">${catTile(c, 'x-ic sm')}<div><div class="lbl"><span>${esc(catOf(c).l)}</span><span class="num">${Math.round((v / t.spent) * 100)}%</span></div><div class="bar"><i style="width:${(v / catMax) * 100}%;background:${catOf(c).t}"></i></div></div><span class="val num">${money(v, cur)}</span></div>`).join('')}
+    <div class="card st-cats">
+        ${cats.map(([c, v]) => `<div class="st-cat">${catTile(c, 'x-ic sm')}<div class="st-cat-main"><span class="nm">${esc(catOf(c).l)}</span><div class="bar"><i style="width:${(v / catMax) * 100}%;background:${catOf(c).t}"></i></div></div><div class="st-cat-v"><strong class="num">${money(v, cur)}</strong><small class="num">${pct(v)}%</small></div></div>`).join('')}
     </div>
-    <div class="section-head"><h2>Paid vs. share</h2></div>
-    <div class="card card-pad" style="padding-top:8px;padding-bottom:8px">
-        ${per.map((p) => `<div class="pp-row"><div class="pp-head">${av(p.m, 28)}<span class="nm">${esc(p.m.name)}${p.m.isMe ? ' <span class="badge primary">You</span>' : ''}</span></div>
+    <div class="section-head"><h2>Paid vs. share</h2><span class="st-legend"><i class="paid"></i>Paid<i class="share"></i>Share</span></div>
+    <div class="card st-pp">
+        ${per.map((p) => { return `<div class="pp-row"><div class="pp-head">${av(p.m, 30)}<span class="nm">${esc(p.m.name)}${p.m.isMe ? ' <span class="badge primary">You</span>' : ''}</span></div>
             <div class="pp-bars">
-                <div class="pp-bar"><span>Paid</span><div class="bar"><i class="paid" style="width:${(p.paid / ppMax) * 100}%"></i></div><span class="v num">${money(p.paid, cur)}</span></div>
-                <div class="pp-bar"><span>Share</span><div class="bar"><i class="share" style="width:${(p.share / ppMax) * 100}%"></i></div><span class="v num">${money(p.share, cur)}</span></div>
-            </div></div>`).join('')}
+                <div class="pp-bar"><div class="bar"><i class="paid" style="width:${(p.paid / ppMax) * 100}%"></i></div><span class="v num">${money(p.paid, cur)}</span></div>
+                <div class="pp-bar"><div class="bar"><i class="share" style="width:${(p.share / ppMax) * 100}%"></i></div><span class="v num">${money(p.share, cur)}</span></div>
+            </div></div>`; }).join('')}
     </div>`;
 }
 
@@ -2316,7 +2352,7 @@ async function copyWithFeedback(btn, text, selectEl, okMsg) {
         toast(okMsg || 'Copied');
         if (btn && document.contains(btn)) {
             const html = btn.innerHTML;
-            btn.classList.add('copied'); btn.innerHTML = `${icon('check')}Copied`;
+            btn.classList.add('copied'); btn.innerHTML = btn.classList.contains('icon-btn') ? icon('check') : `${icon('check')}Copied`;
             setTimeout(() => { if (document.contains(btn)) { btn.classList.remove('copied'); btn.innerHTML = html; } }, 1800);
         }
         return true;
@@ -2446,35 +2482,47 @@ function openGroupSettings() {
     const hasExp = d.expenses.length > 0;
     const bal = computeBalances();
     openSheet({
-        title: 'Group settings', cls: 'wide',
+        title: 'Group settings', cls: 'wide gs-sheet',
         body: `
-        <form id="gsForm">
-            <div class="form-error" id="gsErr"></div>
-            <div class="field"><label for="gs-name">Group name</label>
-                <div class="input-group"><button type="button" class="g-emoji" id="gs-emoji-btn" style="height:46px;width:46px;border-radius:12px" aria-label="Change icon">${esc(emoji)}</button><input class="input" id="gs-name" maxlength="60" value="${esc(g.name)}"></div>
-            </div>
-            <div class="field hidden" id="gs-emoji-wrap"><div class="emoji-grid">${GROUP_EMOJI.map((e) => `<button type="button" data-e="${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
-            <div class="field"><label for="gs-cur">Currency</label><select class="select" id="gs-cur" ${hasExp ? 'disabled' : ''}>${CURRENCIES.map(([c, n]) => `<option value="${c}" ${c === g.currency ? 'selected' : ''}>${c} · ${esc(n)}</option>`).join('')}</select>
-            ${hasExp ? '<span class="hint">Locked because the group has expenses. You can still add individual expenses in another currency.</span>' : ''}</div>
-        </form>
-        <div class="section-head" style="margin:22px 0 4px"><h2>People</h2><button type="button" class="btn btn-ghost btn-sm" data-share>${icon('link')}Invite link</button></div>
-        <div id="gsMembers">${d.members.map((m) => `<div class="member-edit">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.partnerId && d.members.some((x) => x.id === m.partnerId) ? `${icon('heart')} With ${esc(d.members.find((x) => x.id === m.partnerId).name)} · ` : ''}${m.isOwner ? 'Owner' : m.claimed ? 'Joined' : 'Not joined yet'}${bal[m.id] ? ` · ${bal[m.id] > 0 ? 'Is owed' : 'Owes'} ${money(bal[m.id], g.currency, { abs: true })}` : ''}</small></span>
-            <button type="button" class="icon-btn sm" data-rename="${esc(m.id)}" aria-label="Rename ${esc(m.name)}">${icon('edit')}</button>
-            ${m.isMe ? '' : `<button type="button" class="icon-btn sm" data-remove="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">${icon('trash')}</button>`}</div>`).join('')}</div>
-        <form id="gsAdd" class="input-group" style="margin-top:10px"><input class="input" id="gs-new" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary">${icon('plus')}Add</button></form>
-        ${d.members.length >= 2 ? `<button type="button" class="btn btn-secondary btn-block" data-couples style="margin-top:10px">${icon('heart')}${hasCouples() ? 'Manage couples' : 'Set up couples'}</button>` : ''}
-        <div class="section-head" style="margin:24px 0 8px"><h2>Data</h2></div>
-        <a class="btn btn-secondary" href="/api/groups/${esc(g.id)}/export.csv" download>${icon('download')}Export as CSV (spreadsheet)</a>
-        <div class="danger-zone">
-            <button type="button" class="btn btn-danger-ghost" data-leave>${icon('door')}Leave group</button>
-            ${g.isOwner ? `<button type="button" class="btn btn-danger-ghost" data-delete>${icon('trash')}Delete group</button>` : ''}
-        </div>`,
+        <section class="gs-card">
+            <div class="gs-card-head"><span class="gs-ic">${icon('gear')}</span><h3>Group</h3></div>
+            <form id="gsForm">
+                <div class="form-error" id="gsErr"></div>
+                <div class="gs-ident">
+                    <button type="button" class="g-emoji gs-emoji" id="gs-emoji-btn" style="--tint:${gTint(g.id)}" aria-label="Change icon">${esc(emoji)}<span class="gs-emoji-edit">${icon('edit')}</span></button>
+                    <div class="field" style="flex:1;margin:0"><label for="gs-name">Group name</label><input class="input" id="gs-name" maxlength="60" value="${esc(g.name)}"></div>
+                </div>
+                <div class="field hidden" id="gs-emoji-wrap"><div class="emoji-grid">${GROUP_EMOJI.map((e) => `<button type="button" data-e="${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
+                <div class="field" style="margin-bottom:0"><label for="gs-cur">Currency</label><select class="select" id="gs-cur" ${hasExp ? 'disabled' : ''}>${CURRENCIES.map(([c, n]) => `<option value="${c}" ${c === g.currency ? 'selected' : ''}>${c} · ${esc(n)}</option>`).join('')}</select>
+                ${hasExp ? `<span class="hint gs-lock">${icon('lock')}Locked because the group has expenses. Individual expenses can still use another currency.</span>` : ''}</div>
+            </form>
+        </section>
+        <section class="gs-card">
+            <div class="gs-card-head"><span class="gs-ic">${icon('users')}</span><h3>People <span class="count">${d.members.length}</span></h3><button type="button" class="btn btn-soft btn-sm" data-share>${icon('link')}Invite</button></div>
+            <div id="gsMembers">${d.members.map((m) => { const b = bal[m.id] || 0; const partner = m.partnerId && d.members.find((x) => x.id === m.partnerId); return `<div class="member-edit">${av(m, 38)}
+                <span class="nm"><span class="nm-line">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}${m.isOwner ? ' <span class="badge">Owner</span>' : ''}</span>
+                <small><i class="st-dot ${m.claimed ? 'on' : ''}"></i>${m.claimed ? 'Joined' : 'Pending'}${partner ? ` · ${icon('heart')}${esc(partner.name)}` : ''}<span class="gs-bal-in num ${b > 0 ? 'pos' : b < 0 ? 'neg' : ''}">· ${b ? money(b, g.currency, { sign: true }) : 'Settled'}</span></small></span>
+                <span class="gs-bal num ${b > 0 ? 'pos' : b < 0 ? 'neg' : ''}">${b ? money(b, g.currency, { sign: true }) : 'Settled'}</span>
+                <span class="gs-acts"><button type="button" class="icon-btn sm" data-rename="${esc(m.id)}" aria-label="Rename ${esc(m.name)}">${icon('edit')}</button>
+                ${m.isMe ? '<span class="icon-btn sm" aria-hidden="true"></span>' : `<button type="button" class="icon-btn sm danger-icon" data-remove="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">${icon('trash')}</button>`}</span></div>`; }).join('')}</div>
+            <form id="gsAdd" class="gs-add"><span class="gs-add-ic">${icon('plus')}</span><input class="input" id="gs-new" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary btn-sm">Add</button></form>
+            ${d.members.length >= 2 ? `<button type="button" class="gs-row" data-couples><span class="gs-row-ic pink">${icon('heart')}</span><span><strong>${hasCouples() ? 'Manage couples' : 'Set up couples'}</strong><small>Combine partners into one balance</small></span>${icon('right')}</button>` : ''}
+        </section>
+        <section class="gs-card">
+            <div class="gs-card-head"><span class="gs-ic">${icon('download')}</span><h3>Data</h3></div>
+            <a class="gs-row" href="/api/groups/${esc(g.id)}/export.csv" download><span class="gs-row-ic green">${icon('download')}</span><span><strong>Export as CSV</strong><small>Open every expense in Excel, Numbers or Google Sheets</small></span>${icon('right')}</a>
+        </section>
+        <section class="gs-card gs-danger">
+            <div class="gs-card-head"><span class="gs-ic">${icon('alert')}</span><h3>Danger zone</h3></div>
+            <button type="button" class="gs-row" data-leave><span class="gs-row-ic red">${icon('door')}</span><span><strong>Leave group</strong><small>Your expenses stay; your name becomes unclaimed</small></span>${icon('right')}</button>
+            ${g.isOwner ? `<button type="button" class="gs-row" data-delete><span class="gs-row-ic red">${icon('trash')}</span><span><strong>Delete group</strong><small>Permanently removes the group for everyone</small></span>${icon('right')}</button>` : ''}
+        </section>`,
         foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Close</button><button type="submit" form="gsForm" class="btn btn-primary">Save</button>`,
         onMount(el, close) {
             $('#gs-emoji-btn', el).addEventListener('click', () => $('#gs-emoji-wrap', el).classList.toggle('hidden'));
             $('#gs-emoji-wrap', el).addEventListener('click', (e) => {
                 const b = e.target.closest('[data-e]'); if (!b) return;
-                emoji = b.dataset.e; $('#gs-emoji-btn', el).textContent = emoji;
+                emoji = b.dataset.e; $('#gs-emoji-btn', el).firstChild.textContent = emoji;
                 $$('[data-e]', el).forEach((x) => x.setAttribute('aria-pressed', x === b));
                 $('#gs-emoji-wrap', el).classList.add('hidden');
             });
