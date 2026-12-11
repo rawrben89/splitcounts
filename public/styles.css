@@ -1052,6 +1052,33 @@ svg.i { width: 18px; height: 18px; flex-shrink: 0; }
 .rv-wrap { display: flex; justify-content: center; background: var(--surface-2); border-radius: var(--r); overflow: auto; max-height: 70vh; }
 .rv-wrap img { max-width: 100%; height: auto; display: block; }
 
+/* Receipt scanning */
+.scan-btn {
+    display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 11px 14px; text-align: left; cursor: pointer;
+    border: 0; border-radius: var(--r); color: var(--ink);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--surface)), color-mix(in srgb, var(--primary) 4%, var(--surface)));
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 30%, var(--line));
+    transition: box-shadow .15s, transform .1s;
+}
+.scan-btn:hover { box-shadow: inset 0 0 0 1.5px var(--primary); }
+.scan-btn:active { transform: scale(.99); }
+.scan-btn > svg { width: 24px; height: 24px; flex: none; color: var(--primary); }
+.scan-btn span { display: flex; flex-direction: column; }
+.scan-btn strong { font-size: 14.5px; font-weight: 700; }
+.scan-btn small { font-size: 12.5px; color: var(--muted); }
+.scan-status { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; background: var(--surface-2); }
+.scan-status > svg { width: 18px; height: 18px; flex: none; }
+.scan-status > span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.scan-status small { color: var(--muted); font-size: 12.5px; }
+.scan-status.ok > svg { color: var(--pos, #059669); }
+.scan-status.warn > svg { color: #D97706; }
+.scan-status.busy { color: var(--muted); }
+.scan-status .spin { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--primary) 25%, transparent); border-top-color: var(--primary); animation: scspin .8s linear infinite; }
+@keyframes scspin { to { transform: rotate(360deg); } }
+.amount-box.flash { animation: amtflash 1.2s ease-out; }
+@keyframes amtflash { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+@media (prefers-reduced-motion: reduce) { .amount-box.flash, .scan-status .spin { animation: none; } }
+
 /* Couples */
 .av-couple { position: relative; display: inline-block; width: var(--s); height: var(--s); flex: none; }
 .av-couple > .av { position: absolute; box-shadow: 0 0 0 2px var(--surface); }

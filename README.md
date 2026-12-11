@@ -17,6 +17,7 @@ Split shared expenses with friends: accounts, invite links, live shared groups.
 - Optional tip per expense: preset or custom percentage (before or after tax) or a fixed amount, shared in proportion.
 - Couples: link two members so their balances are combined and they settle up as one party.
 - Receipt photos on expenses. Photos are resized on the device (max 1600 px, JPEG, location data removed), stored in the data volume under `receipts/`, and visible only to group members.
+- Receipt scanning: reads the total, date and store from a photo with Tesseract OCR (English + French), running locally in the container. No data leaves the server.
 - Balances, with simplified debts or pairwise debts. One-tap "Mark as paid" and "Remind".
 - Stats (by category, by month, paid vs. share), an activity feed, and undo after a delete.
 - Live updates via Server-Sent Events. CSV export.

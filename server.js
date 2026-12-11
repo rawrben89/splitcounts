@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { spawn, spawnSync } = require('node:child_process');
+const { parseReceipt } = require('./lib/receipt');
 
 const PORT = Number(process.env.PORT || 8097);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -153,6 +155,25 @@ function sweepReceipts() {
 }
 setTimeout(sweepReceipts, 10e3).unref();
 setInterval(sweepReceipts, 6 * 3600e3).unref();
+
+// ───────────────────────── receipt scanning (OCR) ─────────────────────────
+// Uses the local Tesseract binary (installed in the Docker image). Nothing leaves the server.
+const OCR_LANGS = process.env.OCR_LANGS || 'eng+fra';
+const OCR_AVAILABLE = (() => { try { return spawnSync('tesseract', ['--version'], { timeout: 5000 }).status === 0; } catch { return false; } })();
+let ocrRunning = 0;
+function runOcr(buf, psm) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('tesseract', ['stdin', 'stdout', '-l', OCR_LANGS, '--psm', String(psm), '-c', 'preserve_interword_spaces=1'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, OMP_THREAD_LIMIT: '1' } });
+    let out = ''; let err = '';
+    const timer = setTimeout(() => { p.kill('SIGKILL'); reject(new HttpError(504, 'Reading the receipt took too long. Please try a clearer photo.')); }, 30e3);
+    p.stdout.on('data', (c) => { out += c; if (out.length > 200_000) p.kill('SIGKILL'); });
+    p.stderr.on('data', (c) => { err += c; });
+    p.on('error', (e) => { clearTimeout(timer); reject(e); });
+    p.on('close', (code) => { clearTimeout(timer); if (code === 0) resolve(out); else reject(new Error(`tesseract exited ${code}: ${err.slice(0, 300)}`)); });
+    p.stdin.on('error', () => {});
+    p.stdin.end(buf);
+  });
+}
 
 // ───────────────────────── helpers ─────────────────────────
 const now = () => Date.now();
@@ -595,7 +616,26 @@ route('POST', '/api/auth/logout', ({ req, res, user }) => {
   return { ok: true };
 }, { auth: false });
 
-route('GET', '/api/me', ({ user }) => ({ user: user ? { id: user.id, email: user.email, name: user.name } : null }), { auth: false });
+route('GET', '/api/me', ({ user }) => ({ user: user ? { id: user.id, email: user.email, name: user.name } : null, features: { scan: OCR_AVAILABLE } }), { auth: false });
+
+route('POST', '/api/scan-receipt', async ({ user, body }) => {
+  if (!OCR_AVAILABLE) throw new HttpError(503, 'Receipt scanning is not available on this server');
+  rateLimit('scan:' + user.id, 60, 60 * 60e3);
+  if (!Buffer.isBuffer(body) || !body.length) throw bad('No photo was received');
+  if (!sniffImage(body)) throw bad('Only JPEG, PNG or WebP photos are supported');
+  if (ocrRunning >= 2) throw new HttpError(503, 'The scanner is busy. Please try again in a moment.');
+  ocrRunning++;
+  try {
+    // Mode 6 keeps each label and its price on one line; mode 4 is a fallback for unusual layouts.
+    let best = null;
+    for (const psm of [6, 4]) {
+      const r = parseReceipt(await runOcr(body, psm));
+      if (!best || (r.total && (!best.total || (best.confidence === 'low' && r.confidence !== 'low')))) best = r;
+      if (best.total && best.confidence !== 'low') break;
+    }
+    return best;
+  } finally { ocrRunning--; }
+}, { raw: true });
 
 route('PATCH', '/api/me', async ({ req, res, user, body }) => {
   if (body.name !== undefined) {

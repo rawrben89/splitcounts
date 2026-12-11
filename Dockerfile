@@ -1,7 +1,10 @@
 FROM node:22-alpine
 ENV NODE_ENV=production PORT=8097 DATA_DIR=/data NODE_OPTIONS=--disable-warning=ExperimentalWarning
+# Tesseract OCR (English + French) for receipt scanning
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-fra
 WORKDIR /app
 COPY server.js ./
+COPY lib ./lib
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node

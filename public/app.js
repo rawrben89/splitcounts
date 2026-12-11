@@ -79,6 +79,7 @@ const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : 
 const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
 
 const I = {
+    scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 9h8M8 12h8M8 15h5"/>',
     camera: '<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
     receipt: '<path d="M6 2.5h12v19l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 7.5h6M9 11h6M9 14.5h4"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -199,7 +200,7 @@ function fullDate(iso) {
 }
 function ago(ts) {
     const s = Math.round((Date.now() - ts) / 1000);
-    if (s < 45) return 'just now';
+    if (s < 45) return 'Just now';
     if (s < 3600) return `${Math.round(s / 60)} min ago`;
     if (s < 86400) return `${Math.round(s / 3600)} h ago`;
     if (s < 172800) return 'yesterday';
@@ -221,8 +222,20 @@ function avStack(members, max = 4, size = 30) {
     const more = members.length > max ? `<span class="av av-more" style="--s:${size}px">+${members.length - max}</span>` : '';
     return `<div class="av-stack">${shown}${more}</div>`;
 }
+// Common Canadian stores, checked before generic keywords ("Metro" is a grocer, not the subway).
+const STORE_CATS = [
+    ['groceries', ['metro', 'iga', 'maxi', 'provigo', 'super c', 'loblaws', 'sobeys', 'costco', 'walmart', 'adonis', 'avril', 'no frills', 'food basics', 'freshco', 'save-on-foods', 'safeway', 'real canadian superstore', 'superstore', 'marche', 'marché', 'epicerie', 'épicerie', 'fruiterie', 't&t']],
+    ['drinks', ['saq', 'lcbo', 'bc liquor', 'beer store', 'nyx', 'depanneur', 'dépanneur']],
+    ['health', ['jean coutu', 'pharmaprix', 'shoppers drug mart', 'shoppers', 'uniprix', 'familiprix', 'proxim', 'rexall', 'london drugs', 'pharmacie', 'pharmacy']],
+    ['fuel', ['petro-canada', 'petro canada', 'shell', 'esso', 'ultramar', 'irving', 'husky', 'chevron', 'couche-tard', 'couche tard', 'circle k']],
+    ['shopping', ['canadian tire', 'home depot', 'rona', 'reno-depot', 'ikea', 'dollarama', 'winners', 'simons', 'best buy', 'staples', 'bureau en gros', 'amazon']],
+    ['food', ['tim hortons', 'mcdonald', "mcdonald's", 'starbucks', 'a&w', 'subway', 'st-hubert', 'st hubert', 'harvey', 'poulet rouge', 'second cup', 'boulangerie', 'restaurant', 'resto', 'bistro', 'cafe', 'café', 'pizzeria']],
+    ['transport', ['stm', 'exo', 'ttc', 'translink', 'presto', 'opus', 'uber', 'lyft', 'via rail', 'communauto', 'bixi']],
+];
 function suggestCategory(title) {
-    const t = ` ${String(title).toLowerCase()} `;
+    const low = ` ${String(title).toLowerCase().replace(/\s+/g, ' ')} `;
+    for (const [cat, names] of STORE_CATS) if (names.some((n) => low.startsWith(` ${n} `) || low.startsWith(` ${n}`) && /\W/.test(low[n.length + 1] || ' ')) && CATS[cat]) return cat;
+    const t = low;
     for (const [w, k] of CAT_INDEX) {
         if (t.includes(` ${w} `) || t.includes(` ${w}s `) || t.startsWith(` ${w}`)) return k;
     }
@@ -398,7 +411,7 @@ function promptDialog({ title, label, value = '', confirm = 'Save', max = 40, pl
 }
 
 // ── Receipt photos: shrink on the device (max 1600 px, JPEG), which also drops location metadata.
-async function compressImage(file) {
+async function compressImage(file, { max = 1600, quality = 0.82, gray = false } = {}) {
     if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Please choose a photo');
     let src;
     try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
@@ -410,11 +423,19 @@ async function compressImage(file) {
             img.src = url;
         });
     }
-    const w0 = src.width, h0 = src.height; const k = Math.min(1, 1600 / Math.max(w0, h0));
+    const w0 = src.width, h0 = src.height; const k = Math.min(1, max / Math.max(w0, h0));
     const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
     src.close?.();
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+    if (gray) { // grayscale + contrast stretch helps text recognition
+        const img = g.getImageData(0, 0, c.width, c.height); const px = img.data;
+        let lo = 255, hi = 0; const lum = new Uint8ClampedArray(px.length / 4);
+        for (let i = 0, j = 0; i < px.length; i += 4, j++) { const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; lum[j] = y; if (y < lo) lo = y; if (y > hi) hi = y; }
+        const span = Math.max(1, hi - lo);
+        for (let i = 0, j = 0; i < px.length; i += 4, j++) { const v = ((lum[j] - lo) * 255) / span; px[i] = px[i + 1] = px[i + 2] = v; }
+        g.putImageData(img, 0, 0);
+    }
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', quality));
     if (!blob) throw new Error('The photo could not be processed');
     return blob;
 }
@@ -427,6 +448,15 @@ async function uploadReceipt(expenseId, blob) {
     } catch { throw new ApiError(0, 'The photo could not be uploaded. Check your connection and try again.'); }
     let data = {}; try { data = await res.json(); } catch {}
     if (!res.ok) throw new ApiError(res.status, data.error || 'The photo could not be uploaded');
+    return data;
+}
+async function scanReceipt(file) {
+    const blob = await compressImage(file, { max: 2000, quality: 0.9, gray: true });
+    let res;
+    try { res = await fetch('/api/scan-receipt', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg', 'X-SplitCount': '1' }, body: blob }); }
+    catch { throw new ApiError(0, 'The receipt could not be read. Check your connection and try again.'); }
+    let data = {}; try { data = await res.json(); } catch {}
+    if (!res.ok) throw new ApiError(res.status, data.error || 'The receipt could not be read');
     return data;
 }
 const receiptUrl = (e) => `/api/groups/${encodeURIComponent(S.groupId)}/receipts/${encodeURIComponent(e.receipt)}`;
@@ -741,7 +771,7 @@ function renderHome() {
             <div class="card ov-card ov-main">
                 <div class="eyebrow">Overall${multi ? ` · ${mainCur}` : ''}</div>
                 <div class="big num">${net === 0 ? 'All settled up' : money(net, mainCur, { abs: true })}</div>
-                <div class="sub">${net > 0 ? 'you are owed in total' : net < 0 ? 'you owe in total' : 'No outstanding balances'}</div>
+                <div class="sub">${net > 0 ? 'Total owed to you' : net < 0 ? 'Total you owe' : 'No outstanding balances'}</div>
             </div>
             <div class="card ov-card"><div class="eyebrow">You are owed</div><div class="big num pos">${money(totals.owed, mainCur)}</div></div>
             <div class="card ov-card"><div class="eyebrow">You owe</div><div class="big num neg">${money(totals.owe, mainCur)}</div></div>
@@ -778,7 +808,7 @@ function groupCard(g) {
         <div class="g-card-bottom">
             ${avStack(g.members, 5, 28)}
             <div class="g-bal">
-                <div class="l">${b > 0 ? 'you are owed' : b < 0 ? 'you owe' : 'settled up'}</div>
+                <div class="l">${b > 0 ? 'You are owed' : b < 0 ? 'You owe' : 'Settled'}</div>
                 <div class="v num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'muted'}">${b === 0 ? icon('check') : money(b, g.currency, { abs: true })}</div>
             </div>
         </div>
@@ -1195,7 +1225,7 @@ function renderHero() {
     const bal = computeBalances();
     const mine = bal[d.meId] || 0;
     const t = groupTotals();
-    const status = mine > 0 ? 'you are owed' : mine < 0 ? 'you owe' : d.expenses.length ? "You're all settled up" : 'No expenses yet';
+    const status = mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : d.expenses.length ? 'All balances are settled' : 'No expenses yet';
     const chip = mine > 0 ? `<span class="hero-chip up">${icon('up')}</span>` : mine < 0 ? `<span class="hero-chip down">${icon('down')}</span>` : `<span class="hero-chip">${icon('check')}</span>`;
     return `<section class="hero">
         <div class="hero-pattern" aria-hidden="true"></div>
@@ -1235,7 +1265,7 @@ function renderSideMembers() {
         <div class="section-head"><h2>People</h2><button type="button" class="btn btn-ghost btn-sm" data-act="share">${icon('plus')}Invite</button></div>
         ${d.members.map((m) => {
             const b = bal[m.id] || 0;
-            return `<div class="m-row">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.claimed ? (m.isOwner ? 'Owner' : 'Joined') : 'Not joined yet'}</small></span><span class="bv num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'muted'}">${b === 0 ? 'settled' : money(b, cur, { sign: true })}</span></div>`;
+            return `<div class="m-row">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.claimed ? (m.isOwner ? 'Owner' : 'Joined') : 'Not joined yet'}</small></span><span class="bv num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'muted'}">${b === 0 ? 'Settled' : money(b, cur, { sign: true })}</span></div>`;
         }).join('')}
     </section>`;
 }
@@ -1313,7 +1343,7 @@ function expenseRowHtml(e) {
     if (e.kind === 'transfer') {
         const to = e.shares[0]?.m;
         sub = `${money(e.amount, cur)}${e.title && e.title !== 'Payment' ? ` · ${esc(e.title)}` : ''}`;
-        mineHtml = e.payerId === me ? right('you paid', e.amount, 'pos') : to === me ? right('you received', e.amount, 'neg') : right('payment', e.amount, 'muted');
+        mineHtml = e.payerId === me ? right('You paid', e.amount, 'pos') : to === me ? right('You received', e.amount, 'neg') : right('Payment', e.amount, 'muted');
         return `<button type="button" class="x-row transfer" data-x="${esc(e.id)}">
             ${catTile('transfer')}
             <span class="x-main"><span class="x-title">${esc(nameOf(e.payerId))} paid ${esc(nameOf(to, { cap: false }))}</span><span class="x-sub num">${sub}</span></span>
@@ -1323,12 +1353,12 @@ function expenseRowHtml(e) {
     const fx = e.origCurrency !== cur ? ` (${esc(money(e.origAmount, e.origCurrency))})` : '';
     if (e.kind === 'income') {
         sub = `${esc(nameOf(e.payerId))} received ${money(e.amount, cur)}${fx}`;
-        if (e.payerId === me) { const owe = e.amount - mine; mineHtml = owe > 0 ? right('you owe', owe, 'neg') : right('just you', null, 'muted'); }
-        else mineHtml = mine ? right('you get', mine, 'pos') : right('not involved', null, 'muted');
+        if (e.payerId === me) { const owe = e.amount - mine; mineHtml = owe > 0 ? right('You owe', owe, 'neg') : right('Personal', null, 'muted'); }
+        else mineHtml = mine ? right('You receive', mine, 'pos') : right('Not involved', null, 'muted');
     } else {
         sub = `${esc(nameOf(e.payerId))} paid ${money(e.amount, cur)}${fx}${e.tax && e.tip ? ' · incl. tax & tip' : e.tax ? ' · incl. tax' : e.tip ? ' · incl. tip' : ''}`;
-        if (e.payerId === me) { const lent = e.amount - mine; mineHtml = lent > 0 ? right('you lent', lent, 'pos') : right('just you', null, 'muted'); }
-        else mineHtml = mine ? right('you borrowed', mine, 'neg') : right('not involved', null, 'muted');
+        if (e.payerId === me) { const lent = e.amount - mine; mineHtml = lent > 0 ? right('You are owed', lent, 'pos') : right('Personal', null, 'muted'); }
+        else mineHtml = mine ? right('You owe', mine, 'neg') : right('Not involved', null, 'muted');
     }
     return `<button type="button" class="x-row" data-x="${esc(e.id)}">
         ${catTile(e.category)}
@@ -1363,7 +1393,7 @@ function renderBalancesTab() {
             return `<div class="bal-row ${pair ? 'couple' : ''}">
                 <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}Couple</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ' <span class="badge primary">You</span>' : ''}`}</span></div>
                 <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
-                    <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'settled' : money(b, cur, { sign: true })}</span></div>
+                    <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'Settled' : money(b, cur, { sign: true })}</span></div>
             </div>`;
         }).join('')}
     </div>
@@ -1522,7 +1552,7 @@ function openExpenseDetail(id) {
             const inp = e.splitInput.find((x) => x.m === s.m);
             const extra = e.splitMode === 'percent' ? ` · ${inp?.v}%` : e.splitMode === 'shares' ? ` · ${inp?.v} share${inp?.v === 1 ? '' : 's'}` : '';
             const isPayer = s.m === e.payerId;
-            return `<div class="m-row">${av(mm[s.m], 32)}<span class="nm">${esc(nameOf(s.m))}<small>${isPayer ? (e.kind === 'income' ? 'received the money' : 'paid') + ' · ' : ''}share${extra}</small></span><span class="bv num">${money(s.c, cur)}</span></div>`;
+            return `<div class="m-row">${av(mm[s.m], 32)}<span class="nm">${esc(nameOf(s.m))}<small>${isPayer ? (e.kind === 'income' ? 'Received the payment' : 'Paid') + ' · Share' : 'Share'}${extra}</small></span><span class="bv num">${money(s.c, cur)}</span></div>`;
         }).join('')}</div>`}
         <div class="xd-meta">Added by ${esc(e.createdBy || 'someone')} · ${esc(ago(e.createdAt))}${e.updatedAt > e.createdAt + 1000 ? `<br>Last edited by ${esc(e.updatedBy || 'someone')} · ${esc(ago(e.updatedAt))}` : ''}</div>`,
         foot: `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}Delete</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-edit>${icon('edit')}Edit</button>`,
@@ -1591,7 +1621,7 @@ function openExpenseEditor(id = null, preset = {}) {
         toId: ex.kind === 'transfer' ? ex.shares[0]?.m : null,
         taxOn: !!ex.tax, taxRegion: ex.tax?.region || localStorage.getItem('splitcount-tax-region') || 'QC',
         taxCustom: ex.tax?.region === 'custom' ? String(Math.round(ex.tax.rate * 100000) / 1000) : (localStorage.getItem('splitcount-tax-custom') || ''),
-        receiptKey: ex.receipt || null,
+        receiptKey: ex.receipt || null, dateTouched: true,
         tipOn: !!ex.tip, tipKind: ex.tip?.kind || 'pct', tipAfterTax: !!ex.tip?.afterTax,
         tipPct: ex.tip?.kind === 'pct' ? String(ex.tip.value) : (localStorage.getItem('splitcount-tip-pct') || '15'),
         tipFixed: ex.tip?.kind === 'fixed' ? majorStr(ex.tip.amount, ex.origCurrency) : '',
@@ -1621,6 +1651,7 @@ function openExpenseEditor(id = null, preset = {}) {
                 <button type="button" data-kind="income" aria-pressed="${ed.kind === 'income'}">Income</button>
                 <button type="button" data-kind="transfer" aria-pressed="${ed.kind === 'transfer'}">Payment</button>
             </div>
+            ${S.features?.scan ? `<button type="button" class="scan-btn ${ed.kind === 'transfer' ? 'hidden' : ''}" id="scanBtn">${icon('scan')}<span><strong>Scan a receipt</strong><small>Fill in the total, date and store from a photo</small></span></button>` : ''}
             <div class="amount-box">
                 <select class="select cur" id="x-cur" aria-label="Currency">${CURRENCIES.map(([c]) => `<option value="${c}" ${c === ed.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>
                 <input id="x-amt" inputmode="decimal" placeholder="0.00" value="${esc(ed.amount)}" aria-label="Amount">
@@ -1662,6 +1693,7 @@ function openExpenseEditor(id = null, preset = {}) {
             <div class="field receipt-field" id="receiptF">
                 <label>Receipt <span class="muted" style="font-weight:500">(optional)</span></label>
                 <div id="rcBox"></div>
+                <div class="scan-status hidden" id="scanStatus" role="status" aria-live="polite"></div>
                 <input type="file" id="x-receipt" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
             </div>
             <div id="splitSection" class="${ed.kind === 'transfer' ? 'hidden' : ''}">
@@ -1833,6 +1865,7 @@ function openExpenseEditor(id = null, preset = {}) {
                 $$('[data-kind]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === k));
                 $('#nonTransfer', el).classList.toggle('hidden', k === 'transfer');
                 $('#splitSection', el).classList.toggle('hidden', k === 'transfer');
+                $('#scanBtn', el)?.classList.toggle('hidden', k === 'transfer');
                 $('#toField', el).classList.toggle('hidden', k !== 'transfer');
                 $('#payerLbl', el).textContent = k === 'income' ? 'Received by' : k === 'transfer' ? 'From' : 'Paid by';
                 $('#x-notes', el).placeholder = k === 'transfer' ? 'e.g. e-Transfer, cash' : 'Add details';
@@ -1919,16 +1952,49 @@ function openExpenseEditor(id = null, preset = {}) {
                     renderReceipt();
                 } else if (e.target.closest('[data-rc-view]')) openReceiptViewer($('.rc-thumb img', el).src);
             });
-            rcInput.addEventListener('change', async () => {
-                const f = rcInput.files[0]; if (!f) return;
+            const status = $('#scanStatus', el);
+            const setStatus = (html, cls = '') => { status.className = `scan-status ${cls}`; status.innerHTML = html; };
+            const fmtAmt = (v) => v.toFixed(digits(ed.currency));
+            const applyScan = (r) => {
+                amtIn.value = fmtAmt(r.total); amtIn.dispatchEvent(new Event('input'));
+                // The receipt total already includes tax and tip.
+                ed.taxOn = false; ed.tipOn = false; $('#x-tax', el).checked = false; $('#x-tip', el).checked = false;
+                if (r.merchant && !ed.title.trim() && ed.kind !== 'transfer') { const ti = $('#x-title', el); ti.value = r.merchant; ti.dispatchEvent(new Event('input')); }
+                if (r.date && !ed.dateTouched) { ed.date = r.date; $('#x-date', el).value = r.date; }
+                updatePreview();
+                const box = $('.amount-box', el); box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+            };
+            const describe = (r) => [r.merchant ? esc(r.merchant) : '', r.date ? esc(new Date(r.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })) : '', r.tax && r.confidence === 'high' ? `Includes ${money(Math.round(r.tax * 10 ** digits(ed.currency)), ed.currency)} tax` : '', r.tip ? `${money(Math.round(r.tip * 10 ** digits(ed.currency)), ed.currency)} tip` : ''].filter(Boolean).join(' · ');
+            const handlePhoto = async (f, { scan = false } = {}) => {
                 const box = $('#rcBox', el); box.classList.add('loading');
                 try {
                     const blob = await compressImage(f);
                     if (ed.receiptPreview) URL.revokeObjectURL(ed.receiptPreview);
                     ed.receiptBlob = blob; ed.receiptPreview = URL.createObjectURL(blob); ed.receiptRemove = false;
                     renderReceipt();
-                } catch (ex) { toastError(ex); } finally { box.classList.remove('loading'); }
-            });
+                } catch (ex) { box.classList.remove('loading'); return toastError(ex); }
+                box.classList.remove('loading');
+                if (!S.features?.scan || ed.kind === 'transfer') return;
+                const force = scan || !parseAmount(ed.amount);
+                setStatus(`<span class="spin"></span>Reading the receipt…`, 'busy');
+                try {
+                    const r = await scanReceipt(f);
+                    if (!r.total) return setStatus(`${icon('alert')}<span>No total was found on this receipt. Please enter the amount.</span>`, 'warn');
+                    const found = money(Math.round(r.total * 10 ** digits(ed.currency)), ed.currency);
+                    const extra = describe(r);
+                    if (force) {
+                        applyScan(r);
+                        setStatus(`${icon(r.confidence === 'low' ? 'alert' : 'check')}<span><strong>Total ${found} filled in</strong>${extra ? `<small>${extra}</small>` : ''}${r.confidence === 'low' ? '<small>Please check the amount; the total was not clearly labelled.</small>' : ''}</span>`, r.confidence === 'low' ? 'warn' : 'ok');
+                    } else {
+                        setStatus(`${icon('scan')}<span><strong>Total on receipt: ${found}</strong>${extra ? `<small>${extra}</small>` : ''}</span><button type="button" class="btn btn-secondary btn-sm" data-use-scan>Use this amount</button>`, 'ok');
+                        $('[data-use-scan]', status).addEventListener('click', () => { applyScan(r); setStatus(`${icon('check')}<span><strong>Total ${found} filled in</strong>${extra ? `<small>${extra}</small>` : ''}</span>`, 'ok'); });
+                    }
+                } catch (ex) { setStatus(`${icon('alert')}<span>${esc(ex.message)}</span>`, 'warn'); }
+            };
+            rcInput.addEventListener('change', () => { const f = rcInput.files[0]; if (f) handlePhoto(f, { scan: rcInput.dataset.scan === '1' }); rcInput.dataset.scan = ''; });
+            $('#x-date', el).addEventListener('change', () => { ed.dateTouched = true; });
+            const scanBtn = $('#scanBtn', el);
+            if (scanBtn) scanBtn.addEventListener('click', () => { rcInput.value = ''; rcInput.dataset.scan = '1'; rcInput.click(); });
             $('#x-tip', el).addEventListener('change', (e) => { ed.tipOn = e.target.checked; updatePreview(); });
             $('#x-tippct', el).addEventListener('input', (e) => { ed.tipPct = e.target.value; ed.tipCustomOpen = true; updatePreview(); });
             $('#x-tipfixed', el).addEventListener('input', (e) => { ed.tipFixed = e.target.value; updatePreview(); });
@@ -2186,7 +2252,7 @@ function openGroupSettings() {
             ${hasExp ? '<span class="hint">Locked because the group has expenses. You can still add individual expenses in another currency.</span>' : ''}</div>
         </form>
         <div class="section-head" style="margin:22px 0 4px"><h2>People</h2><button type="button" class="btn btn-ghost btn-sm" data-share>${icon('link')}Invite link</button></div>
-        <div id="gsMembers">${d.members.map((m) => `<div class="member-edit">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.partnerId && d.members.some((x) => x.id === m.partnerId) ? `${icon('heart')} with ${esc(d.members.find((x) => x.id === m.partnerId).name)} · ` : ''}${m.isOwner ? 'Owner' : m.claimed ? 'Joined' : 'Not joined yet'}${bal[m.id] ? ` · ${bal[m.id] > 0 ? 'is owed' : 'owes'} ${money(bal[m.id], g.currency, { abs: true })}` : ''}</small></span>
+        <div id="gsMembers">${d.members.map((m) => `<div class="member-edit">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.partnerId && d.members.some((x) => x.id === m.partnerId) ? `${icon('heart')} With ${esc(d.members.find((x) => x.id === m.partnerId).name)} · ` : ''}${m.isOwner ? 'Owner' : m.claimed ? 'Joined' : 'Not joined yet'}${bal[m.id] ? ` · ${bal[m.id] > 0 ? 'Is owed' : 'Owes'} ${money(bal[m.id], g.currency, { abs: true })}` : ''}</small></span>
             <button type="button" class="icon-btn sm" data-rename="${esc(m.id)}" aria-label="Rename ${esc(m.name)}">${icon('edit')}</button>
             ${m.isMe ? '' : `<button type="button" class="icon-btn sm" data-remove="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">${icon('trash')}</button>`}</div>`).join('')}</div>
         <form id="gsAdd" class="input-group" style="margin-top:10px"><input class="input" id="gs-new" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary">${icon('plus')}Add</button></form>
@@ -2263,7 +2329,7 @@ function openGroupSettings() {
 // ════════════════════════════════════════════════════════════
 (async function boot() {
     applyTheme();
-    try { S.user = (await api('GET', '/api/me')).user; }
+    try { const me = await api('GET', '/api/me'); S.user = me.user; S.features = me.features || {}; }
     catch (e) {
         $('#app').innerHTML = `<main class="page page-narrow"><div class="card" style="margin-top:40px"><div class="empty">${illo('wifiOff', 'warn')}<h3>Connection unavailable</h3><p>${esc(e.message)}</p><button type="button" class="btn btn-primary" id="retry">Try again</button></div></div></main>`;
         $('#retry').addEventListener('click', () => location.reload());
