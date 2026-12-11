@@ -105,6 +105,21 @@ CREATE INDEX IF NOT EXISTS activity_group ON activity(group_id, id);
   if (!ucols.has('last_seen')) db.exec('ALTER TABLE users ADD COLUMN last_seen INTEGER');
   const mcols = new Set(db.prepare('PRAGMA table_info(members)').all().map((c) => c.name));
   if (!mcols.has('partner_id')) db.exec('ALTER TABLE members ADD COLUMN partner_id TEXT');
+  if (!mcols.has('archived')) db.exec('ALTER TABLE members ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  const ecols2 = new Set(db.prepare('PRAGMA table_info(expenses)').all().map((c) => c.name));
+  if (!ecols2.has('client_key')) db.exec("ALTER TABLE expenses ADD COLUMN client_key TEXT");
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS expenses_client_key ON expenses(group_id, client_key) WHERE client_key IS NOT NULL');
+  db.exec(`CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+    member_id TEXT,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS comments_expense ON comments(expense_id, created_at)');
   if (!cols.has('receipt')) db.exec("ALTER TABLE expenses ADD COLUMN receipt TEXT NOT NULL DEFAULT ''");
   if (!cols.has('tip_kind')) db.exec("ALTER TABLE expenses ADD COLUMN tip_kind TEXT NOT NULL DEFAULT ''");
   if (!cols.has('tip_value')) db.exec('ALTER TABLE expenses ADD COLUMN tip_value REAL NOT NULL DEFAULT 0');
@@ -158,6 +173,57 @@ function sweepReceipts() {
 }
 setTimeout(sweepReceipts, 10e3).unref();
 setInterval(sweepReceipts, 6 * 3600e3).unref();
+
+// ───────────────────────── backups ─────────────────────────
+// A consistent copy of the database every 24 hours (SQLite VACUUM INTO), the newest BACKUP_KEEP kept,
+// plus a mirror of receipt photos. BACKUP_DIR should be outside the data volume (see docker-compose.yml).
+const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups');
+const BACKUP_KEEP = Math.max(1, Number(process.env.BACKUP_KEEP) || 30);
+const BACKUP_RE = /^splitcount-\d{4}-\d{2}-\d{2}-\d{4}\.db$/;
+function listBackups() {
+  try {
+    return fs.readdirSync(BACKUP_DIR).filter((f) => BACKUP_RE.test(f)).sort().reverse()
+      .map((f) => { const st = fs.statSync(path.join(BACKUP_DIR, f)); return { name: f, size: st.size, createdAt: st.mtimeMs }; });
+  } catch { return []; }
+}
+function mirrorReceipts() {
+  let copied = 0;
+  const dst = path.join(BACKUP_DIR, 'receipts');
+  if (!fs.existsSync(RECEIPT_DIR)) return 0;
+  for (const gid of fs.readdirSync(RECEIPT_DIR)) {
+    const from = path.join(RECEIPT_DIR, gid);
+    if (!fs.statSync(from).isDirectory()) continue;
+    fs.mkdirSync(path.join(dst, gid), { recursive: true });
+    for (const f of fs.readdirSync(from)) {
+      const to = path.join(dst, gid, f);
+      if (!fs.existsSync(to)) { fs.copyFileSync(path.join(from, f), to); copied++; }
+    }
+  }
+  return copied;
+}
+function runBackup() {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const name = `splitcount-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.db`;
+  const out = path.join(BACKUP_DIR, name);
+  const tmp = path.join(BACKUP_DIR, `.partial-${process.pid}.db`);
+  fs.rmSync(tmp, { force: true });
+  db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+  fs.renameSync(tmp, out);
+  const receipts = mirrorReceipts();
+  for (const old of listBackups().slice(BACKUP_KEEP)) fs.rmSync(path.join(BACKUP_DIR, old.name), { force: true });
+  console.log(`backup written: ${name} (${receipts} new receipt photo(s) copied)`);
+  return { name, receipts };
+}
+function backupIfDue() {
+  try {
+    const last = listBackups()[0];
+    if (!last || Date.now() - last.createdAt > 23.5 * 3600e3) runBackup();
+  } catch (e) { console.error('backup failed', e); }
+}
+setTimeout(backupIfDue, 30e3).unref();
+setInterval(backupIfDue, 3600e3).unref();
 
 // ───────────────────────── receipt scanning (OCR) ─────────────────────────
 // Uses the local Tesseract binary (installed in the Docker image). Nothing leaves the server.
@@ -388,6 +454,7 @@ function expenseRow(e) {
     subtotal: e.subtotal,
     tax: e.tax_region ? { region: e.tax_region, rate: e.tax_rate, subtotal: e.subtotal, amount: e.orig_amount - e.subtotal - (e.tip_amount || 0) } : null,
     receipt: e.receipt || null,
+    comments: e.comment_count || 0,
     tip: e.tip_kind ? { kind: e.tip_kind, value: e.tip_value, afterTax: !!e.tip_after_tax, amount: e.tip_amount } : null,
     createdBy: e.created_by, createdAt: e.created_at, updatedBy: e.updated_by, updatedAt: e.updated_at,
   };
@@ -407,11 +474,11 @@ function balancesFor(groupId) {
 function groupPayload(groupId, user) {
   const { group, me } = membership(groupId, user);
   const members = db.prepare(`SELECT m.id, m.name, m.user_id, m.color, m.partner_id, u.name AS user_name FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.group_id = ? ORDER BY m.created_at, m.rowid`).all(groupId);
-  const expenses = db.prepare('SELECT * FROM expenses WHERE group_id = ? ORDER BY date DESC, created_at DESC').all(groupId);
+  const expenses = db.prepare('SELECT e.*, (SELECT COUNT(*) FROM comments c WHERE c.expense_id = e.id) AS comment_count FROM expenses e WHERE e.group_id = ? ORDER BY e.date DESC, e.created_at DESC').all(groupId);
   return {
     group: {
       id: group.id, name: group.name, emoji: group.emoji, currency: group.currency,
-      inviteCode: group.invite_code, version: group.version, isOwner: group.owner_id === user.id,
+      inviteCode: group.invite_code, version: group.version, isOwner: group.owner_id === user.id, archived: !!me.archived,
       createdAt: group.created_at, updatedAt: group.updated_at,
     },
     meId: me.id,
@@ -750,6 +817,26 @@ route('POST', '/api/admin/users/:uid/sign-out', ({ user, params }) => {
   return { user: adminUserRow(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)) };
 });
 
+route('GET', '/api/admin/backups', ({ user }) => {
+  requireAdmin(user);
+  return { backups: listBackups(), keep: BACKUP_KEEP, external: !!process.env.BACKUP_DIR };
+});
+route('POST', '/api/admin/backups', ({ user }) => {
+  requireAdmin(user);
+  rateLimit('backup:' + user.id, 20, 3600e3);
+  const r = runBackup();
+  return { ...r, backups: listBackups(), keep: BACKUP_KEEP, external: !!process.env.BACKUP_DIR };
+});
+route('GET', '/api/admin/backups/:name', ({ user, params, res }) => {
+  requireAdmin(user);
+  if (!BACKUP_RE.test(params.name)) throw new HttpError(404, 'Backup not found');
+  const file = path.join(BACKUP_DIR, params.name);
+  if (!fs.existsSync(file)) throw new HttpError(404, 'Backup not found');
+  res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/vnd.sqlite3', 'Content-Disposition': `attachment; filename="${params.name}"`, 'Cache-Control': 'no-store', 'Content-Length': fs.statSync(file).size });
+  fs.createReadStream(file).pipe(res);
+  return undefined;
+});
+
 route('DELETE', '/api/admin/users/:uid', ({ user, params }) => {
   requireAdmin(user);
   const u = adminTarget(user, params.uid, { notSelf: true, notAdmin: true });
@@ -770,7 +857,7 @@ route('DELETE', '/api/admin/users/:uid', ({ user, params }) => {
 
 // groups
 route('GET', '/api/groups', ({ user }) => {
-  const rows = db.prepare(`SELECT g.*, m.id AS me_id FROM groups g JOIN members m ON m.group_id = g.id AND m.user_id = ? ORDER BY g.updated_at DESC`).all(user.id);
+  const rows = db.prepare(`SELECT g.*, m.id AS me_id, m.archived AS archived FROM groups g JOIN members m ON m.group_id = g.id AND m.user_id = ? ORDER BY g.updated_at DESC`).all(user.id);
   return {
     groups: rows.map((g) => {
       const bal = balancesFor(g.id);
@@ -778,7 +865,7 @@ route('GET', '/api/groups', ({ user }) => {
       const total = db.prepare(`SELECT COALESCE(SUM(amount),0) AS t, COUNT(*) AS n FROM expenses WHERE group_id = ? AND kind = 'expense'`).get(g.id);
       return {
         id: g.id, name: g.name, emoji: g.emoji, currency: g.currency, updatedAt: g.updated_at,
-        myBalance: bal[g.me_id] || 0, total: total.t, expenseCount: total.n,
+        myBalance: bal[g.me_id] || 0, total: total.t, expenseCount: total.n, archived: !!g.archived,
         members: members.map((m) => ({ id: m.id, name: m.name, color: m.color, claimed: !!m.user_id })),
       };
     }),
@@ -857,6 +944,51 @@ route('POST', '/api/groups/:id/leave', ({ user, params }) => {
   });
   afterChange(params.id);
   return { ok: true, deleted };
+});
+
+// Archiving is personal: it hides the group from your home screen only.
+route('POST', '/api/groups/:id/archive', ({ user, params, body }) => {
+  const { me } = membership(params.id, user);
+  db.prepare('UPDATE members SET archived = ? WHERE id = ?').run(body.archived ? 1 : 0, me.id);
+  return { ok: true, archived: !!body.archived };
+});
+
+function commentsFor(groupId, expenseId, user) {
+  return db.prepare('SELECT * FROM comments WHERE group_id = ? AND expense_id = ? ORDER BY created_at, rowid').all(groupId, expenseId)
+    .map((c) => ({ id: c.id, author: c.author, memberId: c.member_id, body: c.body, at: c.created_at, mine: !!user && c.user_id === user.id }));
+}
+function expenseIn(groupId, eid) {
+  const e = db.prepare('SELECT id, title FROM expenses WHERE id = ? AND group_id = ?').get(eid, groupId);
+  if (!e) throw new HttpError(404, 'This entry no longer exists');
+  return e;
+}
+route('GET', '/api/groups/:id/expenses/:eid/comments', ({ user, params }) => {
+  membership(params.id, user); expenseIn(params.id, params.eid);
+  return { comments: commentsFor(params.id, params.eid, user) };
+});
+route('POST', '/api/groups/:id/expenses/:eid/comments', ({ user, params, body }) => {
+  const { me } = membership(params.id, user);
+  const e = expenseIn(params.id, params.eid);
+  rateLimit('comment:' + user.id, 120, 3600e3);
+  const text = String(body.body || '').replace(/\r\n?/g, '\n').trim();
+  if (!text) throw bad('Write a comment first');
+  if (text.length > 1000) throw bad('Comments are limited to 1000 characters');
+  tx(() => {
+    db.prepare('INSERT INTO comments (id, group_id, expense_id, member_id, user_id, author, body, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(uid(), params.id, e.id, me.id, user.id, me.name, text, now());
+    touch(params.id, user, me, 'comment', `commented on “${e.title}”: ${text.length > 80 ? text.slice(0, 77) + '…' : text}`);
+  });
+  afterChange(params.id);
+  return { comments: commentsFor(params.id, e.id, user) };
+});
+route('DELETE', '/api/groups/:id/comments/:cid', ({ user, params }) => {
+  const { group, me } = membership(params.id, user);
+  const c = db.prepare('SELECT * FROM comments WHERE id = ? AND group_id = ?').get(params.cid, params.id);
+  if (!c) throw new HttpError(404, 'This comment no longer exists');
+  if (c.user_id !== user.id && group.owner_id !== user.id) throw new HttpError(403, 'You can only delete your own comments');
+  tx(() => { db.prepare('DELETE FROM comments WHERE id = ?').run(c.id); touch(params.id, user, me, 'comment', ''); });
+  afterChange(params.id);
+  return { comments: commentsFor(params.id, c.expense_id, user) };
 });
 
 route('POST', '/api/groups/:id/invite/reset', ({ user, params }) => {
@@ -941,6 +1073,12 @@ route('DELETE', '/api/groups/:id/members/:mid', ({ user, params }) => {
 // expenses
 route('POST', '/api/groups/:id/expenses', ({ user, params, body }) => {
   const { group, me } = membership(params.id, user);
+  // Offline saves are retried with the same clientKey; a repeat returns the entry already created.
+  const clientKey = typeof body.clientKey === 'string' && /^[\w-]{8,64}$/.test(body.clientKey) ? body.clientKey : null;
+  if (clientKey) {
+    const dup = db.prepare('SELECT id FROM expenses WHERE group_id = ? AND client_key = ?').get(params.id, clientKey);
+    if (dup) return { ...groupPayload(params.id, user), createdId: dup.id, duplicate: true };
+  }
   const x = buildExpense(params.id, group, body);
   const t = now();
   const newId = uid();
@@ -953,6 +1091,7 @@ route('POST', '/api/groups/:id/expenses', ({ user, params, body }) => {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       newId, params.id, x.kind, x.title, x.amount, x.origAmount, x.origCurrency, x.rate, x.payerId, x.date, x.category, x.notes,
       x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, t, me.name, t, x.taxRegion, x.taxRate, x.subtotal, x.tipKind, x.tipValue, x.tipAfterTax, x.tipAmount, rk);
+    if (clientKey) db.prepare('UPDATE expenses SET client_key = ? WHERE id = ?').run(clientKey, newId);
     touch(params.id, user, me, x.kind, x.kind === 'transfer' ? `recorded a payment: ${describeExpense(x, group.currency)}` : `added ${describeExpense(x, group.currency)}`);
   });
   afterChange(params.id);

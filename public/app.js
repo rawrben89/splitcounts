@@ -79,6 +79,10 @@ const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : 
 const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
 
 const I = {
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.2A8 8 0 1 1 21 12z"/>',
+    archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V9M10 13h4"/>',
+    database: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    cloud: '<path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/>',
     shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
     key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l3 3M14.5 8.5l2 2"/>',
     ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
@@ -598,6 +602,7 @@ function openMeMenu(btn) {
         if (m.dataset.m === 'account') openAccount();
         if (m.dataset.m === 'logout') {
             await api('POST', '/api/auth/logout').catch(() => {});
+            if (window.caches) caches.delete('sc-data-v1').catch(() => {});
             S.user = null; S.groups = null; S.data = null;
             navigate('/login');
         }
@@ -699,18 +704,39 @@ function viewAuth(mode, invite = null) {
 // ════════════════════════════════════════════════════════════
 function openAccount() {
     openSheet({
-        title: 'Account',
+        title: 'Account', cls: 'gs-sheet',
         body: `
+        <div class="acc-hero">${av({ name: S.user.name, color: 0 }, 64)}<div><h3>${esc(S.user.name)}</h3><p>${esc(S.user.email)}</p>${S.user.isAdmin ? '<span class="badge primary">Administrator</span>' : ''}</div></div>
         <form id="accForm">
             <div class="form-error" id="accErr"></div>
-            <div class="field"><label for="acc-name">Name</label><input class="input" id="acc-name" maxlength="40" value="${esc(S.user.name)}"></div>
-            <div class="field"><label>Email</label><input class="input" value="${esc(S.user.email)}" disabled></div>
-            <div class="section-head" style="margin:22px 0 10px"><h2>Change password</h2></div>
-            <div class="field"><label for="acc-cur">Current password</label><input class="input" id="acc-cur" type="password" autocomplete="current-password"></div>
-            <div class="field"><label for="acc-new">New password</label><input class="input" id="acc-new" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
-        </form>`,
+            <section class="gs-card">
+                <div class="gs-card-head"><span class="gs-ic">${icon('user')}</span><h3>Profile</h3></div>
+                <div class="field"><label for="acc-name">Name</label><input class="input" id="acc-name" maxlength="40" value="${esc(S.user.name)}"></div>
+                <div class="field" style="margin-bottom:0"><label>Email</label><input class="input" value="${esc(S.user.email)}" disabled><span class="hint">Your email is used to log in and cannot be changed here.</span></div>
+            </section>
+            <section class="gs-card">
+                <div class="gs-card-head"><span class="gs-ic">${icon('lock')}</span><h3>Change password</h3></div>
+                <div class="field"><label for="acc-cur">Current password</label><input class="input" id="acc-cur" type="password" autocomplete="current-password"></div>
+                <div class="field" style="margin-bottom:0"><label for="acc-new">New password</label><input class="input" id="acc-new" type="password" autocomplete="new-password" placeholder="At least 8 characters"><span class="hint">Other devices are signed out when you change it.</span></div>
+            </section>
+        </form>
+        <section class="gs-card">
+            <div class="gs-card-head"><span class="gs-ic">${icon('eye')}</span><h3>Appearance</h3></div>
+            <div class="segmented acc-theme" role="group" aria-label="Theme">${['system', 'light', 'dark'].map((t) => `<button type="button" data-theme-set="${t}" aria-pressed="${getThemePref() === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+        </section>
+        <section class="gs-card gs-danger">
+            <button type="button" class="gs-row" data-acc-logout style="border:0;margin:0;padding-top:2px;padding-bottom:2px"><span class="gs-row-ic red">${icon('logout')}</span><span><strong>Log out</strong><small>Sign out of SplitCount on this device</small></span>${icon('right')}</button>
+        </section>`,
         foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="accForm" class="btn btn-primary">Save</button>`,
         onMount(el, close) {
+            $('.acc-theme', el).addEventListener('click', (e) => { const t = e.target.closest('[data-theme-set]'); if (!t) return; setTheme(t.dataset.themeSet); $$('[data-theme-set]', el).forEach((b) => b.setAttribute('aria-pressed', b === t)); });
+            $('[data-acc-logout]', el).addEventListener('click', async () => {
+                close();
+                await api('POST', '/api/auth/logout').catch(() => {});
+                if (window.caches) caches.delete('sc-data-v1').catch(() => {});
+                S.user = null; S.groups = null; S.data = null;
+                navigate('/login');
+            });
             $('#accForm', el).addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const err = $('#accErr', el); err.textContent = '';
@@ -752,7 +778,22 @@ async function viewAdmin() {
                 <button type="button" class="btn btn-primary" id="admAdd">${icon('userPlus')}<span>Add<span class="hide-sm"> user</span></span></button>
             </div>
             <div class="card adm-list" id="admList"><div class="adm-empty">Loading…</div></div>
+            <div class="section-head" style="margin-top:26px"><h2>Backups</h2><button type="button" class="btn btn-secondary btn-sm" id="bkNow">${icon('database')}Back up now</button></div>
+            <div class="card bk-card" id="bkCard"><div class="adm-empty">Loading…</div></div>
         </main>`;
+    const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+    const renderBk = (r) => {
+        const last = r.backups[0];
+        $('#bkCard').innerHTML = `<div class="bk-head"><span class="bk-ic ${last && Date.now() - last.createdAt < 26 * 3600e3 ? 'ok' : 'warn'}">${icon(last ? 'check' : 'alert')}</span>
+            <div><strong>${last ? `Last backup ${esc(ago(last.createdAt).replace(/^Just now$/, 'just now'))}` : 'No backup yet'}</strong>
+            <small>Automatic every 24 hours · newest ${r.keep} kept · ${r.backups.length} stored${r.external ? ' in the backups folder on the server' : ''}</small></div></div>
+            ${r.backups.length ? `<div class="bk-list">${r.backups.slice(0, 5).map((b) => `<a class="bk-row" href="/api/admin/backups/${encodeURIComponent(b.name)}" download>${icon('download')}<span>${esc(new Date(b.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</span><small>${fmtSize(b.size)}</small></a>`).join('')}</div>` : ''}`;
+    };
+    const loadBk = () => api('GET', '/api/admin/backups').then(renderBk).catch((ex) => { $('#bkCard').innerHTML = `<div class="adm-empty">${esc(ex.message)}</div>`; });
+    $('#bkNow').addEventListener('click', (ev) => withBusy(ev.currentTarget, async () => {
+        try { renderBk(await api('POST', '/api/admin/backups')); toast('Backup created', { ic: 'database' }); } catch (ex) { toastError(ex); }
+    }));
+    loadBk();
     const load = debounce(async () => {
         try {
             const r = await api('GET', `/api/admin/users${AD.q ? `?q=${encodeURIComponent(AD.q)}` : ''}`);
@@ -897,6 +938,8 @@ function renderHome() {
     const net = totals.owed - totals.owe;
     const multi = curs.length > 1;
     const first = S.user.name.split(' ')[0];
+    const active = groups.filter((g) => !g.archived);
+    const archived = groups.filter((g) => g.archived);
     const pending = sessionStorage.getItem('sc-import');
     let pendingCount = 0;
     try { pendingCount = pending ? JSON.parse(pending).length : 0; } catch {}
@@ -924,11 +967,15 @@ function renderHome() {
                 <div><span class="l"><i class="dot neg"></i>You owe</span><strong class="num">${money(totals.owe, mainCur)}</strong></div>
             </div>
         </section>
-        <div class="section-head"><h2>Your groups <span class="count">${groups.length}</span></h2><button type="button" class="btn btn-ghost btn-sm" data-act="join-link">${icon('link')}Join with a link</button></div>
+        <div class="section-head"><h2>Your groups <span class="count">${active.length}</span></h2><button type="button" class="btn btn-ghost btn-sm" data-act="join-link">${icon('link')}Join with a link</button></div>
         <div class="group-grid">
-            ${groups.map(groupCard).join('')}
+            ${active.map(groupCard).join('')}
             <button type="button" class="g-card new" data-act="new-group"><span class="plus">${icon('plus')}</span><span><strong>Create a new group</strong><small>For a trip, a household or an event</small></span></button>
-        </div>` : `
+        </div>
+        ${archived.length ? `<details class="archived" ${S.showArchived ? 'open' : ''}>
+            <summary>${icon('archive')}<span>Archived groups</span><span class="count">${archived.length}</span>${icon('right')}</summary>
+            <div class="group-grid">${archived.map(groupCard).join('')}</div>
+        </details>` : ''}` : `
         <div class="card"><div class="empty">
             ${illo('users')}
             <h3>No groups yet</h3>
@@ -963,6 +1010,17 @@ function groupCard(g) {
 }
 
 ACTIONS['new-group'] = () => openCreateGroup();
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.archived')) S.showArchived = e.target.open; }, true);
+async function setArchived(gid, archived) {
+    try {
+        await api('POST', `/api/groups/${encodeURIComponent(gid)}/archive`, { archived });
+        if (S.data && S.data.group.id === gid) S.data.group.archived = archived;
+        S.groups = null;
+        toast(archived ? 'Group archived. It is still available under “Archived groups”.' : 'Group restored to your groups', { ic: 'archive' });
+        return true;
+    } catch (ex) { toastError(ex); return false; }
+}
+ACTIONS['unarchive'] = async () => { if (await setArchived(S.groupId, false)) renderGroup(); };
 ACTIONS['join-link'] = async () => {
     const v = await promptDialog({ title: 'Join a group', label: 'Paste the invite link', placeholder: `${location.origin}/join/…`, confirm: 'Continue', max: 300 });
     if (!v) return;
@@ -1008,22 +1066,27 @@ function openCreateGroup() {
         return 'USD';
     })();
     openSheet({
-        title: 'New group', cls: 'wide',
+        title: 'New group', cls: 'wide gs-sheet',
         body: `
         <form id="cgForm">
             <div class="form-error" id="cgErr"></div>
-            <div class="field"><label for="cg-name">Group name</label>
-                <div class="input-group"><button type="button" class="g-emoji" id="cg-emoji-btn" style="height:46px;width:46px;border-radius:12px" aria-label="Choose icon">${emoji}</button><input class="input" id="cg-name" maxlength="60" placeholder="e.g. Lisbon trip, Flat 4B, Friday dinners" autocomplete="off" autofocus></div>
-            </div>
-            <div class="field hidden" id="cg-emoji-wrap"><div class="emoji-grid">${GROUP_EMOJI.map((e) => `<button type="button" data-e="${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
-            <div class="row-2">
-                <div class="field"><label for="cg-cur">Currency</label><select class="select" id="cg-cur">${CURRENCIES.map(([c, n]) => `<option value="${c}"${c === curGuess ? ' selected' : ''}>${c} · ${esc(n)}</option>`).join('')}</select></div>
+            <section class="gs-card">
+                <div class="gs-card-head"><span class="gs-ic">${icon('sparkles')}</span><h3>Group</h3></div>
+                <div class="gs-ident">
+                    <button type="button" class="g-emoji gs-emoji" id="cg-emoji-btn" aria-label="Choose icon">${emoji}<span class="gs-emoji-edit">${icon('edit')}</span></button>
+                    <div class="field" style="flex:1;margin:0"><label for="cg-name">Group name</label><input class="input" id="cg-name" maxlength="60" placeholder="e.g. Chalet 2027, Roommates"></div>
+                </div>
+                <div class="field hidden" id="cg-emoji-wrap"><div class="emoji-grid">${GROUP_EMOJI.map((e) => `<button type="button" data-e="${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
+                <div class="field" style="margin-bottom:0"><label for="cg-cur">Currency</label><select class="select" id="cg-cur">${CURRENCIES.map(([c, n]) => `<option value="${c}"${c === curGuess ? ' selected' : ''}>${c} · ${esc(n)}</option>`).join('')}</select></div>
+            </section>
+            <section class="gs-card">
+                <div class="gs-card-head"><span class="gs-ic">${icon('users')}</span><h3>People</h3></div>
                 <div class="field"><label for="cg-me">Your name in this group</label><input class="input" id="cg-me" maxlength="40" value="${esc(S.user.name)}"></div>
-            </div>
-            <div class="field"><label for="cg-people">Who's in?</label>
-                <div class="chip-input" id="cg-chips"><input id="cg-people" placeholder="Type a name and press Enter" maxlength="40" autocomplete="off"></div>
-                <span class="hint">Add all participants now, including those without an account. When they open the invite link, they select their name.</span>
-            </div>
+                <div class="field" style="margin-bottom:0"><label for="cg-people">Who else is in?</label>
+                    <div class="chip-input" id="cg-chips"><input id="cg-people" placeholder="Type a name, then press Enter" maxlength="40" autocomplete="off"></div>
+                    <span class="hint">Add everyone now, even people without an account. When they open the invite link, they pick their name.</span>
+                </div>
+            </section>
         </form>`,
         foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="cgForm" class="btn btn-primary">Create group</button>`,
         onMount(el, close) {
@@ -1048,7 +1111,7 @@ function openCreateGroup() {
             $('#cg-emoji-btn', el).addEventListener('click', () => $('#cg-emoji-wrap', el).classList.toggle('hidden'));
             $('#cg-emoji-wrap', el).addEventListener('click', (e) => {
                 const b = e.target.closest('[data-e]'); if (!b) return;
-                emoji = b.dataset.e; $('#cg-emoji-btn', el).textContent = emoji;
+                emoji = b.dataset.e; $('#cg-emoji-btn', el).firstChild.textContent = emoji;
                 $$('[data-e]', el).forEach((x) => x.setAttribute('aria-pressed', x === b));
                 $('#cg-emoji-wrap', el).classList.add('hidden');
             });
@@ -1056,7 +1119,7 @@ function openCreateGroup() {
                 if (emoji !== '✈️' && !$('#cg-emoji-wrap', el).dataset.auto) return;
                 const t = e.target.value.toLowerCase();
                 const guess = /flat|apartment|house|home|rent|roommate/.test(t) ? '🏠' : /dinner|lunch|food|pizza|brunch/.test(t) ? '🍕' : /ski|snow/.test(t) ? '⛷️' : /beach|island/.test(t) ? '🏖️' : /camp/.test(t) ? '🏕️' : /party|birthday|bachelor/.test(t) ? '🎉' : /road|car/.test(t) ? '🚗' : /family/.test(t) ? '👨‍👩‍👧' : /work|office/.test(t) ? '💼' : '✈️';
-                emoji = guess; $('#cg-emoji-btn', el).textContent = guess; $('#cg-emoji-wrap', el).dataset.auto = '1';
+                emoji = guess; $('#cg-emoji-btn', el).firstChild.textContent = guess; $('#cg-emoji-wrap', el).dataset.auto = '1';
             });
             $('#cg-emoji-wrap', el).addEventListener('click', () => delete $('#cg-emoji-wrap', el).dataset.auto, true);
             $('#cgForm', el).addEventListener('submit', async (e) => {
@@ -1349,6 +1412,7 @@ function renderGroup() {
         <div class="g-layout">
             <div class="g-main">
                 <nav class="tabs desktop" aria-label="Group sections">${tabs.map(([k, l, ic]) => `<a class="tab" href="${base}${k === 'expenses' ? '' : '/' + k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(ic)}${l}</a>`).join('')}</nav>
+                ${g.archived ? `<div class="arch-banner">${icon('archive')}<span><strong>This group is archived</strong><small>It is hidden from your home screen. Everything still works.</small></span><button type="button" class="btn btn-secondary btn-sm" data-act="unarchive">Unarchive</button></div>` : ''}
                 <div id="tabBody" class="fade-in">${renderTab()}</div>
             </div>
             <aside class="g-side">${renderHero()}${renderSideMembers()}</aside>
@@ -1441,6 +1505,7 @@ function bindTab() {
 // ── Expenses tab
 function renderExpensesTab() {
     const d = S.data;
+    if (!d.expenses.length && outboxFor(S.groupId).length) return `<div id="xlist">${renderExpenseList()}</div>`;
     if (!d.expenses.length) {
         const solo = d.members.length < 2;
         return `<div class="card"><div class="empty">
@@ -1466,7 +1531,16 @@ function renderExpensesTab() {
 }
 
 function renderExpenseList() {
+    const pending = outboxFor(S.groupId);
+    const pendingHtml = pending.length ? `<div class="day-head"><span class="dh-ic">${icon('cloud')}Waiting to sync</span></div><div class="x-list pending">${pending.map((x) => `<div class="x-row pending-row">
+        ${catTile(x.body.kind === 'transfer' ? 'transfer' : x.body.category || 'other')}
+        <span class="x-main"><span class="x-title">${esc(x.body.title || 'Payment')}</span><span class="x-sub num">${money(Math.round((parseAmount(x.body.amount) || 0) * 10 ** digits(x.body.currency || S.data.group.currency)), x.body.currency || S.data.group.currency)} · on this device</span></span>
+        <span class="x-right muted"><span class="x-lbl">${icon('clock')} Pending</span></span></div>`).join('')}</div>` : '';
+    return pendingHtml + renderExpenseListInner();
+}
+function renderExpenseListInner() {
     const d = S.data; const cur = d.group.currency;
+    if (!d.expenses.length) return '';
     const q = S.q.trim().toLowerCase();
     let list = d.expenses;
     if (q) list = list.filter((e) => e.title.toLowerCase().includes(q) || nameOf(e.payerId, { you: false }).toLowerCase().includes(q) || (e.notes || '').toLowerCase().includes(q) || (CATS[e.category]?.l || '').toLowerCase().includes(q));
@@ -1510,7 +1584,7 @@ function expenseRowHtml(e) {
     }
     return `<button type="button" class="x-row" data-x="${esc(e.id)}">
         ${catTile(e.category)}
-        <span class="x-main"><span class="x-title">${esc(e.title)}${e.kind === 'income' ? ' <span class="badge pos">Income</span>' : ''}${e.receipt ? `<span class="x-rc" title="Receipt attached" aria-label="Receipt attached">${icon('receipt')}</span>` : ''}</span><span class="x-sub num">${sub}</span></span>
+        <span class="x-main"><span class="x-title">${esc(e.title)}${e.kind === 'income' ? ' <span class="badge pos">Income</span>' : ''}${e.receipt ? `<span class="x-rc" title="Receipt attached" aria-label="Receipt attached">${icon('receipt')}</span>` : ''}${e.comments ? `<span class="x-cm" title="${e.comments} comment${e.comments === 1 ? '' : 's'}">${icon('chat')}${e.comments}</span>` : ''}</span><span class="x-sub num">${sub}</span></span>
         ${mineHtml}
     </button>`;
 }
@@ -1751,7 +1825,12 @@ function openExpenseDetail(id) {
             const isPayer = s.m === e.payerId;
             return `<div class="m-row">${av(mm[s.m], 32)}<span class="nm">${esc(nameOf(s.m))}<small>${isPayer ? (e.kind === 'income' ? 'Received the payment' : 'Paid') + ' · Share' : 'Share'}${extra}</small></span><span class="bv num">${money(s.c, cur)}</span></div>`;
         }).join('')}</div>`}
-        <div class="xd-meta">Added by ${esc(e.createdBy || 'someone')} · ${esc(ago(e.createdAt))}${e.updatedAt > e.createdAt + 1000 ? `<br>Last edited by ${esc(e.updatedBy || 'someone')} · ${esc(ago(e.updatedAt))}` : ''}</div>`,
+        <div class="xd-meta">Added by ${esc(e.createdBy || 'someone')} · ${esc(ago(e.createdAt))}${e.updatedAt > e.createdAt + 1000 ? `<br>Last edited by ${esc(e.updatedBy || 'someone')} · ${esc(ago(e.updatedAt))}` : ''}</div>
+        <section class="xd-comments">
+            <div class="xd-cm-head">${icon('chat')}<h4>Comments</h4><span class="count" id="cmCount">${e.comments || ''}</span></div>
+            <div id="cmList" class="cm-list">${e.comments ? '<div class="cm-loading"><span class="spin"></span></div>' : '<p class="cm-empty">No comments yet. Ask a question or add a detail for the group.</p>'}</div>
+            <form id="cmForm" class="cm-form"><textarea id="cmText" rows="1" maxlength="1000" placeholder="Write a comment…" aria-label="Write a comment"></textarea><button type="submit" class="icon-btn cm-send" aria-label="Send comment">${icon('send')}</button></form>
+        </section>`,
         foot: `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}Delete</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-edit>${icon('edit')}Edit</button>`,
         onMount(el, close) {
             $('[data-edit]', el).addEventListener('click', () => { close(); openExpenseEditor(e.id); });
@@ -1768,7 +1847,40 @@ function openExpenseDetail(id) {
                 });
             }
             $('[data-del]', el).addEventListener('click', async () => { close(); await deleteExpense(e); });
+            bindComments(el, e);
         },
+    });
+}
+
+function bindComments(el, e) {
+    const base = `/api/groups/${encodeURIComponent(S.groupId)}/expenses/${encodeURIComponent(e.id)}/comments`;
+    const listEl = $('#cmList', el); const form = $('#cmForm', el); const ta = $('#cmText', el);
+    const mm = memberMap();
+    const render = (comments) => {
+        $('#cmCount', el).textContent = comments.length || '';
+        listEl.innerHTML = comments.length ? comments.map((c) => `<div class="cm ${c.mine ? 'mine' : ''}">${av(mm[c.memberId] || { name: c.author, color: 0 }, 30)}
+            <div class="cm-bubble"><div class="cm-top"><strong>${esc(c.mine ? 'You' : c.author)}</strong><span title="${esc(new Date(c.at).toLocaleString())}">${esc(ago(c.at))}</span>${c.mine || S.data.group.isOwner ? `<button type="button" class="cm-del" data-cdel="${esc(c.id)}" aria-label="Delete comment">${icon('x')}</button>` : ''}</div>
+            <div class="cm-body">${esc(c.body)}</div></div></div>`).join('')
+            : '<p class="cm-empty">No comments yet. Ask a question or add a detail for the group.</p>';
+    };
+    const toEnd = () => { const sb = $('.sheet-body', el); if (sb) sb.scrollTop = sb.scrollHeight; };
+    if (e.comments) api('GET', base).then((r) => render(r.comments)).catch((ex) => { listEl.innerHTML = `<p class="cm-empty">${esc(ex.message)}</p>`; });
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+    ta.addEventListener('input', grow);
+    ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const text = ta.value.trim(); if (!text) return;
+        const btn = $('.cm-send', el); btn.disabled = true;
+        try { const r = await api('POST', base, { body: text }); ta.value = ''; grow(); render(r.comments); toEnd(); }
+        catch (ex) { toastError(ex); }
+        finally { btn.disabled = false; }
+    });
+    listEl.addEventListener('click', async (ev) => {
+        const b = ev.target.closest('[data-cdel]'); if (!b) return;
+        if (!await confirmDialog({ title: 'Delete this comment?', confirm: 'Delete', danger: true, ic: 'trash' })) return;
+        try { render((await api('DELETE', `/api/groups/${encodeURIComponent(S.groupId)}/comments/${encodeURIComponent(b.dataset.cdel)}`)).comments); }
+        catch (ex) { toastError(ex); }
     });
 }
 
@@ -1833,6 +1945,8 @@ function openExpenseEditor(id = null, preset = {}) {
     };
     if (ex && ex.subtotal != null) ed.amount = majorStr(ex.subtotal, ex.origCurrency); // edit the amount before tax/tip
     ed.autoFill = !ex; // values were generated by us (not typed), so they can be re-spread
+    ed.clientKey = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, '');
+    ed.items = [];
     if (ed.kind === 'transfer' && !ed.toId) ed.toId = d.members.find((m) => m.id !== ed.payerId)?.id;
     if (!d.members.some((m) => m.id === ed.payerId)) ed.payerId = d.meId;
 
@@ -1904,7 +2018,7 @@ function openExpenseEditor(id = null, preset = {}) {
             </section>
 
             <section class="xe-sec ${ed.kind === 'transfer' ? 'hidden' : ''}" id="splitSection">
-                <div class="split-head"><span class="xe-label">${ed.kind === 'income' ? 'Shared with' : 'Split'}</span><button type="button" class="btn btn-ghost btn-sm" id="allNone">Select all</button></div>
+                <div class="split-head"><span class="xe-label">${ed.kind === 'income' ? 'Shared with' : 'Split'}</span><span class="split-head-acts"><button type="button" class="btn btn-soft btn-sm" id="itemizeBtn">${icon('list')}By item</button><button type="button" class="btn btn-ghost btn-sm" id="allNone">Select all</button></span></div>
                 <div class="segmented seg-sm" role="group" aria-label="Split mode">
                     <button type="button" data-mode="equal" aria-pressed="${ed.mode === 'equal'}">Equally</button>
                     <button type="button" data-mode="amount" aria-pressed="${ed.mode === 'amount'}">Amounts</button>
@@ -2216,12 +2330,15 @@ function openExpenseEditor(id = null, preset = {}) {
                 setStatus(`<span class="spin"></span>Reading the receipt…`, 'busy');
                 try {
                     const r = await scanReceipt(f);
+                    if (Array.isArray(r.items) && r.items.length) ed.items = r.items.map((it) => ({ name: it.name, price: it.price, who: [] }));
                     if (!r.total) return setStatus(`${icon('alert')}<span>No total was found on this receipt. Please enter the amount.</span>`, 'warn');
                     const found = money(Math.round(r.total * 10 ** digits(ed.currency)), ed.currency);
                     const extra = describe(r);
+                    const itemBtn = ed.items.length >= 2 ? `<button type="button" class="btn btn-soft btn-sm" data-itemize>${icon('list')}Split by item (${ed.items.length})</button>` : '';
                     if (force) {
                         applyScan(r);
                         setStatus(`${icon(r.confidence === 'low' ? 'alert' : 'check')}<span><strong>Total ${found} filled in</strong>${extra ? `<small>${extra}</small>` : ''}${r.confidence === 'low' ? '<small>Please check the amount; the total was not clearly labelled.</small>' : ''}</span>`, r.confidence === 'low' ? 'warn' : 'ok');
+                        if (itemBtn) status.insertAdjacentHTML('beforeend', itemBtn);
                     } else {
                         setStatus(`${icon('scan')}<span><strong>Total on receipt: ${found}</strong>${extra ? `<small>${extra}</small>` : ''}</span><button type="button" class="btn btn-secondary btn-sm" data-use-scan>Use this amount</button>`, 'ok');
                         $('[data-use-scan]', status).addEventListener('click', () => { applyScan(r); setStatus(`${icon('check')}<span><strong>Total ${found} filled in</strong>${extra ? `<small>${extra}</small>` : ''}</span>`, 'ok'); });
@@ -2235,6 +2352,21 @@ function openExpenseEditor(id = null, preset = {}) {
                 e.preventDefault();
                 ed.date = isoDaysAgo(+b.dataset.dq); ed.dateTouched = true; $('#x-date', el).value = ed.date; updatePreview();
             });
+            const openItems = () => openItemizer(ed, d, (res) => {
+                const dg = digits(ed.currency);
+                let a = parseAmount(ed.amount);
+                if (!(a > 0)) { a = res.total; amtIn.value = a.toFixed(dg); amtIn.dispatchEvent(new Event('input')); }
+                // Each person's items, scaled to the amount so tax, tip and anything not itemized is shared in proportion.
+                const ids = Object.keys(res.per).filter((k) => res.per[k] > 0);
+                const alloc = allocate(Math.round(a * 10 ** dg), ids.map((k) => res.per[k]));
+                ed.mode = 'amount'; ed.autoFill = false; ed.included = new Set(ids); ed.values = {};
+                ids.forEach((k, i) => { ed.values[k] = (alloc[i] / 10 ** dg).toFixed(dg); });
+                $$('[data-mode]', el).forEach((x) => x.setAttribute('aria-pressed', x.dataset.mode === 'amount'));
+                renderSplit(); updatePreview();
+                toast('Split by item. Tax and tip are shared in proportion.', { ic: 'list' });
+            });
+            $('#itemizeBtn', el).addEventListener('click', openItems);
+            status.addEventListener('click', (ev) => { if (ev.target.closest('[data-itemize]')) openItems(); });
             const scanBtn = $('#scanBtn', el);
             if (scanBtn) scanBtn.addEventListener('click', () => { rcInput.value = ''; rcInput.dataset.scan = '1'; rcInput.click(); });
             $('#x-tip', el).addEventListener('change', (e) => { ed.tipOn = e.target.checked; updatePreview(); });
@@ -2316,7 +2448,19 @@ function openExpenseEditor(id = null, preset = {}) {
                 await withBusy($('.sheet-foot .btn-primary', el), async () => {
                     try {
                         const path = `/api/groups/${encodeURIComponent(S.groupId)}/expenses${id ? `/${encodeURIComponent(id)}` : ''}`;
-                        let data = await api(id ? 'PUT' : 'POST', path, body);
+                        if (!id) body.clientKey = ed.clientKey;
+                        let data;
+                        try { data = await api(id ? 'PUT' : 'POST', path, body); }
+                        catch (ex) {
+                            if (ex.status !== 0 || id) throw ex;
+                            // No connection: keep it on this device and send it later.
+                            queueExpense(S.groupId, body);
+                            if (ed.receiptPreview) URL.revokeObjectURL(ed.receiptPreview);
+                            close();
+                            if (S.tab === 'expenses' && $('#tabBody')) { $('#tabBody').innerHTML = renderTab(); bindTab(); }
+                            toast(`Saved on this device. It will sync when you are back online${ed.receiptBlob ? ' (attach the receipt photo again then)' : ''}.`, { ic: 'cloud' });
+                            return;
+                        }
                         const eid = id || data.createdId;
                         let rcErr = null;
                         if (eid && ed.receiptBlob) {
@@ -2332,6 +2476,75 @@ function openExpenseEditor(id = null, preset = {}) {
                     } catch (ex) { fail(ex.message); }
                 });
             });
+        },
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Split by item: list what was on the bill and who had each item.
+//  The result is per-person weights; the editor turns them into exact amounts.
+// ════════════════════════════════════════════════════════════
+function openItemizer(ed, d, onApply) {
+    const cur = ed.currency; const dg = digits(cur);
+    const members = d.members;
+    let items = ed.items.length ? ed.items.map((it) => ({ ...it, who: [...(it.who || [])] })) : [{ name: '', price: '', who: [] }];
+    openSheet({
+        title: 'Split by item', cls: 'wide it-sheet',
+        body: `<p class="it-lede">Tap who had each item. Items shared by several people are split equally between them. Tax and tip are then shared in proportion.</p>
+            <div id="itList" class="it-list"></div>
+            <button type="button" class="it-add" id="itAdd">${icon('plus')}Add an item</button>`,
+        foot: `<div class="it-sum" id="itSum"></div><span class="spacer"></span><button type="button" class="btn btn-secondary hide-sm" data-close>Cancel</button><button type="button" class="btn btn-primary" id="itApply">${icon('check')}Apply split</button>`,
+        onMount(el, close) {
+            const listEl = $('#itList', el);
+            const price = (it) => Math.round((parseAmount(it.price) || 0) * 10 ** dg);
+            const draw = () => {
+                listEl.innerHTML = items.map((it, i) => `<div class="it-row" data-i="${i}">
+                    <div class="it-top"><input class="input it-name" data-f="name" value="${esc(it.name)}" placeholder="Item ${i + 1}" maxlength="40" aria-label="Item name">
+                        <span class="it-price-wrap"><input class="input it-price num" data-f="price" inputmode="decimal" value="${esc(it.price === '' ? '' : (+it.price).toFixed(dg))}" placeholder="0.00" aria-label="Price"></span>
+                        <button type="button" class="icon-btn sm" data-rm="${i}" aria-label="Remove item">${icon('x')}</button></div>
+                    <div class="it-who">${members.map((m) => `<button type="button" class="it-chip" data-who="${esc(m.id)}" aria-pressed="${it.who.includes(m.id)}">${av(m, 22)}<span>${esc(m.isMe ? 'You' : m.name.split(' ')[0])}</span></button>`).join('')}
+                        <button type="button" class="it-chip it-all" data-all="${i}">Everyone</button></div>
+                </div>`).join('');
+                sum();
+            };
+            const sum = () => {
+                const tot = items.reduce((a, it) => a + price(it), 0);
+                const missing = items.filter((it) => price(it) > 0 && !it.who.length).length;
+                $('#itSum', el).innerHTML = `<strong class="num">${money(tot, cur)}</strong><small>${items.length} item${items.length === 1 ? '' : 's'}${missing ? ` · <span class="bad">${missing} without anyone</span>` : ''}</small>`;
+            };
+            listEl.addEventListener('input', (e) => {
+                const row = e.target.closest('[data-i]'); const f = e.target.dataset.f; if (!row || !f) return;
+                items[+row.dataset.i][f] = e.target.value; if (f === 'price') sum();
+            });
+            listEl.addEventListener('click', (e) => {
+                const row = e.target.closest('[data-i]'); if (!row) return;
+                const it = items[+row.dataset.i]; let b;
+                if ((b = e.target.closest('[data-who]'))) {
+                    const id = b.dataset.who; it.who = it.who.includes(id) ? it.who.filter((x) => x !== id) : [...it.who, id];
+                    b.setAttribute('aria-pressed', it.who.includes(id)); return sum();
+                }
+                if (e.target.closest('[data-all]')) {
+                    it.who = it.who.length === members.length ? [] : members.map((m) => m.id);
+                    $$('[data-who]', row).forEach((x) => x.setAttribute('aria-pressed', it.who.includes(x.dataset.who))); return sum();
+                }
+                if ((b = e.target.closest('[data-rm]'))) { items.splice(+b.dataset.rm, 1); if (!items.length) items.push({ name: '', price: '', who: [] }); draw(); }
+            });
+            $('#itAdd', el).addEventListener('click', () => { items.push({ name: '', price: '', who: [] }); draw(); const last = $$('.it-name', el).pop(); if (last) last.focus(); });
+            $('#itApply', el).addEventListener('click', () => {
+                const priced = items.filter((it) => price(it) > 0);
+                if (!priced.length) return toast('Add at least one item with a price', { error: true });
+                const lonely = priced.find((it) => !it.who.length);
+                if (lonely) return toast(`Choose who had “${lonely.name || 'an item'}”`, { error: true });
+                const per = {};
+                for (const it of priced) {
+                    const parts = allocate(price(it), it.who.map(() => 1));
+                    it.who.forEach((id, k) => { per[id] = (per[id] || 0) + parts[k]; });
+                }
+                ed.items = items.map((it) => ({ name: it.name, price: parseAmount(it.price) || 0, who: it.who }));
+                close();
+                onApply({ per, total: priced.reduce((a, it) => a + price(it), 0) / 10 ** dg });
+            });
+            draw();
         },
     });
 }
@@ -2512,6 +2725,10 @@ function openGroupSettings() {
             <div class="gs-card-head"><span class="gs-ic">${icon('download')}</span><h3>Data</h3></div>
             <a class="gs-row" href="/api/groups/${esc(g.id)}/export.csv" download><span class="gs-row-ic green">${icon('download')}</span><span><strong>Export as CSV</strong><small>Open every expense in Excel, Numbers or Google Sheets</small></span>${icon('right')}</a>
         </section>
+        <section class="gs-card">
+            <div class="gs-card-head"><span class="gs-ic">${icon('archive')}</span><h3>Archive</h3></div>
+            <button type="button" class="gs-row" data-archive><span class="gs-row-ic">${icon('archive')}</span><span><strong>${g.archived ? 'Unarchive group' : 'Archive group'}</strong><small>${g.archived ? 'Show it in your groups again' : 'Hide it from your home screen. Only for you; others are not affected.'}</small></span>${icon('right')}</button>
+        </section>
         <section class="gs-card gs-danger">
             <div class="gs-card-head"><span class="gs-ic">${icon('alert')}</span><h3>Danger zone</h3></div>
             <button type="button" class="gs-row" data-leave><span class="gs-row-ic red">${icon('door')}</span><span><strong>Leave group</strong><small>Your expenses stay; your name becomes unclaimed</small></span>${icon('right')}</button>
@@ -2545,6 +2762,13 @@ function openGroupSettings() {
                 let b;
                 if (e.target.closest('[data-share]')) { close(); return openShare(); }
                 if (e.target.closest('[data-couples]')) { close(); return openCouples(); }
+                if (e.target.closest('[data-archive]')) {
+                    const to = !g.archived;
+                    const owed = Object.values(bal).some((v) => v);
+                    if (to && owed && !await confirmDialog({ title: 'Archive a group that is not settled?', message: 'Some balances are still outstanding. Archiving only hides the group from your home screen; balances stay as they are.', confirm: 'Archive', ic: 'archive' })) return;
+                    if (await setArchived(g.id, to)) { close(); if (to) navigate('/'); else renderGroup(); }
+                    return;
+                }
                 if ((b = e.target.closest('[data-rename]'))) {
                     const m = d.members.find((x) => x.id === b.dataset.rename);
                     const name = await promptDialog({ title: `Rename ${m.name}`, label: 'Name', value: m.name });
@@ -2590,7 +2814,61 @@ function openGroupSettings() {
         return;
     }
     route();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    setTimeout(syncOutbox, 1500);
 })();
+
+// ════════════════════════════════════════════════════════════
+//  Offline: an "Offline" pill, and an outbox for expenses added without a
+//  connection. Each queued entry carries a clientKey, so a retry that reaches
+//  the server twice still creates only one expense.
+// ════════════════════════════════════════════════════════════
+const OUTBOX_KEY = 'splitcount-outbox';
+function readOutbox() { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch { return []; } }
+function writeOutbox(list) { localStorage.setItem(OUTBOX_KEY, JSON.stringify(list)); }
+function outboxFor(gid) { return readOutbox().filter((x) => x.gid === gid && x.uid === S.user?.id); }
+function queueExpense(gid, body) {
+    const list = readOutbox();
+    list.push({ key: body.clientKey, uid: S.user.id, gid, body, at: Date.now() });
+    writeOutbox(list);
+}
+let syncing = false;
+async function syncOutbox() {
+    if (syncing || !S.user || !navigator.onLine) return;
+    const mine = readOutbox().filter((x) => x.uid === S.user.id);
+    if (!mine.length) return;
+    syncing = true;
+    let done = 0;
+    try {
+        for (const item of mine) {
+            try {
+                const data = await api('POST', `/api/groups/${encodeURIComponent(item.gid)}/expenses`, item.body);
+                writeOutbox(readOutbox().filter((x) => x.key !== item.key));
+                done++;
+                if (S.data && S.groupId === item.gid) setData(data);
+            } catch (ex) {
+                if (ex.status === 0) break; // still offline
+                writeOutbox(readOutbox().filter((x) => x.key !== item.key));
+                toast(`“${item.body.title}” could not be synced: ${ex.message}`, { error: true });
+            }
+        }
+    } finally { syncing = false; }
+    if (done) { toast(`${done} offline ${done === 1 ? 'entry' : 'entries'} synced`, { ic: 'cloud' }); S.groups = null; }
+    if (S.data && S.tab === 'expenses' && $('#tabBody')) { $('#tabBody').innerHTML = renderTab(); bindTab(); }
+}
+function renderOfflineState() {
+    document.body.classList.toggle('is-offline', !navigator.onLine);
+    let pill = $('#offlinePill');
+    if (!navigator.onLine && !pill) {
+        pill = document.createElement('div'); pill.id = 'offlinePill'; pill.className = 'offline-pill'; pill.setAttribute('role', 'status');
+        pill.innerHTML = `${icon('wifiOff')}<span>Offline · new expenses sync when you reconnect</span>`;
+        document.body.appendChild(pill);
+    } else if (navigator.onLine && pill) pill.remove();
+}
+window.addEventListener('online', () => { renderOfflineState(); syncOutbox(); });
+window.addEventListener('offline', renderOfflineState);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncOutbox(); });
+renderOfflineState();
 
 // ════════════════════════════════════════════════════════════
 //  Auto-update: a tab or home-screen app left open keeps the old code in

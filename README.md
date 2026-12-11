@@ -18,7 +18,11 @@ Split shared expenses with friends: accounts, invite links, live shared groups.
 - Optional tip per expense: preset or custom percentage (before or after tax) or a fixed amount, shared in proportion.
 - Couples: link two members so their balances are combined and they settle up as one party.
 - Receipt photos on expenses. Photos are resized on the device (max 1600 px, JPEG, location data removed), stored in the data volume under `receipts/`, and visible only to group members.
-- Receipt scanning: reads the total, date and store from a photo with Tesseract OCR (English + French), running locally in the container. No data leaves the server.
+- Receipt scanning: reads the total, date, store and line items from a photo with Tesseract OCR (English + French), running locally in the container. No data leaves the server.
+- Split by item: list what was on the bill (from a scan or typed in) and tap who had each item; tax and tip are shared in proportion.
+- Comments on expenses, shown in the activity feed.
+- Archive groups: hide finished groups from your home screen (personal; others are not affected).
+- Works offline: the app and your groups open without a connection, and new expenses are saved on the device and synced when you reconnect (no duplicates, even on retry).
 - Balances, with simplified debts or pairwise debts. One-tap "Mark as paid" and "Remind".
 - Stats (by category, by month, paid vs. share), an activity feed, and undo after a delete.
 - Live updates via Server-Sent Events. CSV export.
@@ -42,8 +46,15 @@ Dev without Docker: `DATA_DIR=./data node server.js`
 
 Session cookies get `Secure` automatically when a request arrives over HTTPS through Cloudflare (`cf-visitor`) or a proxy (`X-Forwarded-Proto`).
 
-## Backup
+## Backup and restore
+
+Backups are automatic: every 24 hours the server writes a consistent copy of the database to `./backups/` on the host
+(`BACKUP_PATH`), keeps the newest 30 (`BACKUP_KEEP`), and mirrors receipt photos to `./backups/receipts/`.
+Admins can also see, download and trigger backups under **Manage users → Backups**.
+
+The `backups/` folder is on the same machine; copy it elsewhere (another disk, NAS or cloud drive) for protection against disk failure.
 
 ```sh
-docker run --rm -v splitcount_data:/data -v "$PWD":/b alpine cp /data/splitcount.db /b/splitcount-backup.db
+scripts/restore.sh                               # list backups
+scripts/restore.sh splitcount-2026-12-11-0300.db # restore one (current data is kept as splitcount.db.before-restore)
 ```

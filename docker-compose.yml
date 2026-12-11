@@ -16,8 +16,12 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       # Comma-separated emails of administrators (can manage users at /admin).
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      # Nightly database backups (+ receipt photos), newest BACKUP_KEEP kept. Restore: scripts/restore.sh
+      BACKUP_DIR: /backups
+      BACKUP_KEEP: ${BACKUP_KEEP:-30}
     volumes:
       - data:/data
+      - ${BACKUP_PATH:-./backups}:/backups
     read_only: true
     tmpfs: ["/tmp"]
     security_opt: ["no-new-privileges:true"]
