@@ -560,8 +560,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 // ════════════════════════════════════════════════════════════
 //  Shared chrome
 // ════════════════════════════════════════════════════════════
-function topbar({ left, actions = '' }) {
-    return `<header class="topbar${window.scrollY > 4 ? ' scrolled' : ''}"><div class="topbar-inner">
+function topbar({ left, actions = '', cls = '' }) {
+    return `<header class="topbar${cls ? ' ' + cls : ''}${window.scrollY > 4 ? ' scrolled' : ''}"><div class="topbar-inner">
         <div class="topbar-title">${left}</div>
         <div class="topbar-actions">${actions}<button type="button" class="me-btn" data-act="me-menu" aria-label="Account menu">${av({ name: S.user.name, color: 0 }, 36)}</button></div>
     </div></header>`;
@@ -908,19 +908,25 @@ function renderHome() {
         ${pendingCount ? `<div class="banner"><span class="b-ic">${icon('upload')}</span><div class="b-tx"><strong>${pendingCount} group${pendingCount > 1 ? 's' : ''} from the old SplitCounts app</strong>Import them into your account so you can share them.</div><button type="button" class="btn btn-sm btn-secondary" data-act="import-dismiss">Dismiss</button><button type="button" class="btn btn-sm btn-primary" data-act="import-run">Import</button></div>` : ''}
         <div class="hello"><h1>Welcome back, ${esc(first)}</h1><p>${groups.length ? `You are a member of ${groups.length} group${groups.length > 1 ? 's' : ''}.` : 'Create your first group to get started.'}</p></div>
         ${groups.length ? `
-        <div class="overview">
-            <div class="card ov-card ov-main">
-                <div class="eyebrow">Overall${multi ? ` · ${mainCur}` : ''}</div>
-                <div class="big num">${net === 0 ? 'All settled up' : money(net, mainCur, { abs: true })}</div>
-                <div class="sub">${net > 0 ? 'Total owed to you' : net < 0 ? 'Total you owe' : 'No outstanding balances'}</div>
+        <section class="ov-hero ${net > 0 ? 'is-pos' : net < 0 ? 'is-neg' : 'is-zero'}">
+            <div class="hero-pattern" aria-hidden="true"></div>
+            <div class="ov-top">
+                <div style="min-width:0">
+                    <div class="eyebrow">Overall balance${multi ? ` · ${mainCur}` : ''}</div>
+                    <div class="big num">${net === 0 ? 'All settled up' : money(net, mainCur, { abs: true })}</div>
+                    <div class="sub">${net > 0 ? 'In total, you are owed' : net < 0 ? 'In total, you owe' : 'You have no outstanding balances'}</div>
+                </div>
+                <span class="ov-badge">${icon(net > 0 ? 'up' : net < 0 ? 'down' : 'check')}</span>
             </div>
-            <div class="card ov-card"><div class="eyebrow">You are owed</div><div class="big num pos">${money(totals.owed, mainCur)}</div></div>
-            <div class="card ov-card"><div class="eyebrow">You owe</div><div class="big num neg">${money(totals.owe, mainCur)}</div></div>
-        </div>
-        <div class="section-head"><h2>Your groups</h2><button type="button" class="btn btn-ghost btn-sm" data-act="join-link">${icon('link')}Join with a link</button></div>
+            <div class="ov-split">
+                <div><span class="l"><i class="dot pos"></i>Owed to you</span><strong class="num">${money(totals.owed, mainCur)}</strong></div>
+                <div><span class="l"><i class="dot neg"></i>You owe</span><strong class="num">${money(totals.owe, mainCur)}</strong></div>
+            </div>
+        </section>
+        <div class="section-head"><h2>Your groups <span class="count">${groups.length}</span></h2><button type="button" class="btn btn-ghost btn-sm" data-act="join-link">${icon('link')}Join with a link</button></div>
         <div class="group-grid">
             ${groups.map(groupCard).join('')}
-            <button type="button" class="g-card new" data-act="new-group"><span class="plus">${icon('plus')}</span>Create a new group</button>
+            <button type="button" class="g-card new" data-act="new-group"><span class="plus">${icon('plus')}</span><span><strong>Create a new group</strong><small>For a trip, a household or an event</small></span></button>
         </div>` : `
         <div class="card"><div class="empty">
             ${illo('users')}
@@ -941,18 +947,17 @@ function skeletonRows(n = 4) {
 
 function groupCard(g) {
     const b = g.myBalance;
+    const state = b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero';
     return `<a class="g-card" href="/g/${esc(g.id)}">
-        <div class="g-card-top">
-            <span class="g-emoji" style="--tint:${gTint(g.id)}">${esc(g.emoji)}</span>
-            <div style="min-width:0;flex:1"><h3>${esc(g.name)}</h3><div class="meta">${g.members.length} ${g.members.length === 1 ? 'person' : 'people'} · ${g.expenseCount} expense${g.expenseCount === 1 ? '' : 's'}</div></div>
-        </div>
-        <div class="g-card-bottom">
-            ${avStack(g.members, 5, 28)}
-            <div class="g-bal">
-                <div class="l">${b > 0 ? 'You are owed' : b < 0 ? 'You owe' : 'Settled'}</div>
-                <div class="v num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'muted'}">${b === 0 ? icon('check') : money(b, g.currency, { abs: true })}</div>
-            </div>
-        </div>
+        <span class="g-emoji" style="--tint:${gTint(g.id)}">${esc(g.emoji)}</span>
+        <span class="g-main">
+            <h3>${esc(g.name)}</h3>
+            <span class="meta">${g.members.length} ${g.members.length === 1 ? 'person' : 'people'} · ${g.expenseCount} expense${g.expenseCount === 1 ? '' : 's'}</span>
+            <span class="g-avs">${avStack(g.members, 5, 24)}</span>
+        </span>
+        <span class="g-bal ${state}">
+            ${b === 0 ? `<span class="l">${icon('check')}Settled</span>` : `<span class="l">${b > 0 ? 'You are owed' : 'You owe'}</span><span class="v num">${money(b, g.currency, { abs: true })}</span>`}
+        </span>
     </a>`;
 }
 
@@ -1337,6 +1342,7 @@ function renderGroup() {
                </button>`,
         actions: `<button type="button" class="btn btn-soft btn-sm" data-act="share">${icon('link')}<span class="hide-sm">Invite</span></button>
                   <button type="button" class="icon-btn" data-act="group-settings" aria-label="Group settings">${icon('gear')}</button>`,
+        cls: 'tb-group',
     }) + `
     <main class="page">
         <div class="g-layout">
@@ -1484,7 +1490,7 @@ function expenseRowHtml(e) {
     if (e.kind === 'transfer') {
         const to = e.shares[0]?.m;
         sub = `${money(e.amount, cur)}${e.title && e.title !== 'Payment' ? ` · ${esc(e.title)}` : ''}`;
-        mineHtml = e.payerId === me ? right('You paid', e.amount, 'pos') : to === me ? right('You received', e.amount, 'neg') : right('Payment', e.amount, 'muted');
+        mineHtml = e.payerId === me ? right('You paid', e.amount, 'xfer') : to === me ? right('You received', e.amount, 'xfer') : right('Payment', e.amount, 'muted');
         return `<button type="button" class="x-row transfer" data-x="${esc(e.id)}">
             ${catTile('transfer')}
             <span class="x-main"><span class="x-title">${esc(nameOf(e.payerId))} paid ${esc(nameOf(to, { cap: false }))}</span><span class="x-sub num">${sub}</span></span>
@@ -1532,7 +1538,7 @@ function renderBalancesTab() {
             const b = bal[u] || 0; const w = Math.max(b ? 2 : 0, Math.round((Math.abs(b) / max) * 50));
             const ms = unitMembers(u); const pair = ms.length > 1;
             return `<div class="bal-row ${pair ? 'couple' : ''}">
-                <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}Couple</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ' <span class="badge primary">You</span>' : ''}`}</span></div>
+                <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}Couple</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ' <span class="badge primary">You</span>' : ''}`}</span><span class="bal-amt num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'Settled' : money(b, cur, { sign: true })}</span></div>
                 <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
                     <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'Settled' : money(b, cur, { sign: true })}</span></div>
             </div>`;
@@ -1647,7 +1653,21 @@ function renderActivityTab() {
     if (!S.activity) return `<div class="card">${skeletonRows(5)}</div>`;
     if (!S.activity.length) return `<div class="card"><div class="empty">${illo('clock')}<h3>No activity yet</h3></div></div>`;
     const byName = Object.fromEntries(S.data.members.map((m) => [m.name, m]));
-    return `<div class="card" style="overflow:hidden">${S.activity.map((a) => `<div class="act-row">${av(byName[a.actor] || { name: a.actor, color: 0 }, 34)}<div class="tx"><div><strong>${esc(a.actor === (S.data.members.find((m) => m.isMe) || {}).name ? 'You' : a.actor)}</strong> ${esc(a.summary)}</div><div class="when" title="${esc(new Date(a.at).toLocaleString())}">${esc(ago(a.at))}</div></div></div>`).join('')}</div>
+    const actIcon = (a) => {
+        const t = a.summary;
+        if (/^recorded a payment/.test(t)) return ['send', 'pos'];
+        if (/^added .*\(/.test(t) || a.action === 'add') return ['plus', 'pri'];
+        if (a.action === 'delete' || /^removed /.test(t)) return ['trash', 'neg'];
+        if (/receipt/.test(t)) return ['camera', 'pri'];
+        if (a.action === 'edit') return ['edit', 'muted'];
+        if (a.action === 'join') return ['users', 'pos'];
+        if (a.action === 'leave') return ['door', 'neg'];
+        if (a.action === 'invite') return ['link', 'muted'];
+        if (/couple/.test(t)) return ['heart', 'pri'];
+        if (/^created the group/.test(t)) return ['sparkles', 'pri'];
+        return ['user', 'muted'];
+    };
+    return `<div class="card act-card">${S.activity.map((a) => { const [ic, tone] = actIcon(a); return `<div class="act-row"><span class="act-av">${av(byName[a.actor] || { name: a.actor, color: 0 }, 36)}<span class="act-ic ${tone}">${icon(ic)}</span></span><div class="tx"><div><strong>${esc(a.actor === (S.data.members.find((m) => m.isMe) || {}).name ? 'You' : a.actor)}</strong> ${esc(a.summary)}</div><div class="when" title="${esc(new Date(a.at).toLocaleString())}">${esc(ago(a.at))}</div></div></div>`; }).join('')}</div>
     ${S.activityMore ? `<div style="text-align:center;margin-top:14px"><button type="button" class="btn btn-secondary" data-act="more-activity">Load older activity</button></div>` : ''}`;
 }
 async function loadActivity(more = false) {
