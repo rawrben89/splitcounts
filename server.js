@@ -1014,10 +1014,21 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 // Invite links get a tailored link preview (WhatsApp, iMessage, Slack…): "Join <group> on SplitCount".
+// Asset fingerprints: pages reference /app.js?v=<hash>, so every deploy busts browser and CDN caches
+// (Cloudflare can override Cache-Control with its own browser TTL), and versioned files can be cached forever.
+const ASSET_VERSIONS = {};
+for (const f of ['app.js', 'styles.css', 'theme.js']) {
+  try { ASSET_VERSIONS[f] = crypto.createHash('sha256').update(fs.readFileSync(path.join(PUBLIC_DIR, f))).digest('hex').slice(0, 12); } catch {}
+}
+function versionAssets(html) {
+  return html.replace(/(src|href)="\/(app\.js|styles\.css|theme\.js)"/g, (m, attr, f) => (ASSET_VERSIONS[f] ? `${attr}="/${f}?v=${ASSET_VERSIONS[f]}"` : m));
+}
+
 function serveInvitePage(req, res, code) {
   fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8', (err, html) => {
     if (err) { res.writeHead(500); return res.end(); }
-    const g = db.prepare('SELECT name, emoji, (SELECT COUNT(*) FROM members m WHERE m.group_id = groups.id) AS n FROM groups WHERE invite_code = ?').get(code);
+    html = versionAssets(html);
+    const g = code ? db.prepare('SELECT name, emoji, (SELECT COUNT(*) FROM members m WHERE m.group_id = groups.id) AS n FROM groups WHERE invite_code = ?').get(code) : null;
     const proto = isSecure(req) ? 'https' : 'http';
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').replace(/[^\w.:-]/g, '');
     const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -1035,17 +1046,19 @@ function serveInvitePage(req, res, code) {
   });
 }
 
-function serveStatic(req, res, pathname) {
+function serveStatic(req, res, pathname, search = '') {
   const invite = pathname.match(/^\/join\/([\w-]{4,64})\/?$/);
   if (invite) return serveInvitePage(req, res, invite[1]);
   let rel = decodeURIComponent(pathname);
-  if (rel === '/' || !path.extname(rel)) rel = '/index.html'; // SPA fallback
+  if (rel === '/' || rel === '/index.html' || !path.extname(rel)) return serveInvitePage(req, res, null); // SPA shell
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end(); }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('The requested resource was not found'); }
     const etag = `"${st.size.toString(36)}-${st.mtimeMs.toString(36)}"`;
-    const headers = { ...SECURITY_HEADERS, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ETag: etag, 'Cache-Control': 'no-cache' };
+    const base = path.basename(file);
+    const versioned = ASSET_VERSIONS[base] && new URLSearchParams(search).get('v') === ASSET_VERSIONS[base];
+    const headers = { ...SECURITY_HEADERS, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ETag: etag, 'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache' };
     if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
     res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
@@ -1072,7 +1085,7 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname;
   if (!pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
-    return serveStatic(req, res, pathname);
+    return serveStatic(req, res, pathname, url.search);
   }
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
