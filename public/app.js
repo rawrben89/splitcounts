@@ -79,6 +79,9 @@ const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : 
 const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
 
 const I = {
+    camera: '<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
+    receipt: '<path d="M6 2.5h12v19l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 7.5h6M9 11h6M9 14.5h4"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     back: '<path d="M15 18l-6-6 6-6"/>',
@@ -391,6 +394,47 @@ function promptDialog({ title, label, value = '', confirm = 'Save', max = 40, pl
             },
             onClose: () => resolve(result),
         });
+    });
+}
+
+// ── Receipt photos: shrink on the device (max 1600 px, JPEG), which also drops location metadata.
+async function compressImage(file) {
+    if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Please choose a photo');
+    let src;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch {
+        src = await new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file); const img = new Image();
+            img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This photo format is not supported. Please use JPEG or PNG.')); };
+            img.src = url;
+        });
+    }
+    const w0 = src.width, h0 = src.height; const k = Math.min(1, 1600 / Math.max(w0, h0));
+    const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+    src.close?.();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+    if (!blob) throw new Error('The photo could not be processed');
+    return blob;
+}
+async function uploadReceipt(expenseId, blob) {
+    let res;
+    try {
+        res = await fetch(`/api/groups/${encodeURIComponent(S.groupId)}/expenses/${encodeURIComponent(expenseId)}/receipt`, {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'image/jpeg', 'X-SplitCount': '1' }, body: blob,
+        });
+    } catch { throw new ApiError(0, 'The photo could not be uploaded. Check your connection and try again.'); }
+    let data = {}; try { data = await res.json(); } catch {}
+    if (!res.ok) throw new ApiError(res.status, data.error || 'The photo could not be uploaded');
+    return data;
+}
+const receiptUrl = (e) => `/api/groups/${encodeURIComponent(S.groupId)}/receipts/${encodeURIComponent(e.receipt)}`;
+function openReceiptViewer(src, title = 'Receipt') {
+    openSheet({
+        title, cls: 'receipt-viewer',
+        body: `<div class="rv-wrap"><img src="${esc(src)}" alt="${esc(title)}"></div>`,
+        foot: `<a class="btn btn-secondary" href="${esc(src)}" target="_blank" rel="noopener">${icon('external')}Open full size</a><span class="spacer"></span><button type="button" class="btn btn-primary" data-close>Close</button>`,
     });
 }
 
@@ -1288,7 +1332,7 @@ function expenseRowHtml(e) {
     }
     return `<button type="button" class="x-row" data-x="${esc(e.id)}">
         ${catTile(e.category)}
-        <span class="x-main"><span class="x-title">${esc(e.title)}${e.kind === 'income' ? ' <span class="badge pos">Income</span>' : ''}</span><span class="x-sub num">${sub}</span></span>
+        <span class="x-main"><span class="x-title">${esc(e.title)}${e.kind === 'income' ? ' <span class="badge pos">Income</span>' : ''}${e.receipt ? `<span class="x-rc" title="Receipt attached" aria-label="Receipt attached">${icon('receipt')}</span>` : ''}</span><span class="x-sub num">${sub}</span></span>
         ${mineHtml}
     </button>`;
 }
@@ -1468,6 +1512,8 @@ function openExpenseDetail(id) {
             <div class="sub">${esc(fullDate(e.date))}</div>
         </div>
         ${e.notes ? `<div class="xd-notes">${esc(e.notes)}</div>` : ''}
+        ${e.receipt ? `<button type="button" class="xd-receipt" data-receipt aria-label="View receipt"><img src="${esc(receiptUrl(e))}" alt="Receipt for ${esc(e.title)}" loading="lazy"><span class="xd-receipt-tag">${icon('receipt')}Receipt</span></button>`
+            : `<button type="button" class="rc-add rc-add-inline" data-attach>${icon('camera')}<span><strong>Attach a receipt</strong><small>Take a photo or choose one from your library</small></span></button><input type="file" id="xd-file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">`}
         ${isT ? `<dl class="kv"><dt>From</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>To</dt><dd>${esc(nameOf(e.shares[0]?.m))}</dd>${e.title !== 'Payment' ? `<dt>Note</dt><dd>${esc(e.title)}</dd>` : ''}</dl>` : `
         ${e.subtotal != null ? `<dl class="kv"><dt>Subtotal</dt><dd class="num">${money(e.subtotal, e.origCurrency)}</dd>${e.tax ? `<dt>${esc(taxLabel(e.tax))}</dt><dd class="num">${money(e.tax.amount, e.origCurrency)}</dd>` : ''}${e.tip ? `<dt>${esc(tipLabel(e.tip))}</dt><dd class="num">${money(e.tip.amount, e.origCurrency)}</dd>` : ''}<dt><strong>Total</strong></dt><dd class="num"><strong>${money(e.origAmount, e.origCurrency)}</strong></dd></dl>` : ''}
         <dl class="kv"><dt>${e.kind === 'income' ? 'Received by' : 'Paid by'}</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>Category</dt><dd><span class="kv-cat" style="--tint:${cat.t}">${icon(cat.i)}${esc(cat.l)}</span></dd><dt>Split</dt><dd>${esc(modeLabel)}</dd></dl>
@@ -1482,6 +1528,18 @@ function openExpenseDetail(id) {
         foot: `<button type="button" class="btn btn-danger-ghost" data-del>${icon('trash')}Delete</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-edit>${icon('edit')}Edit</button>`,
         onMount(el, close) {
             $('[data-edit]', el).addEventListener('click', () => { close(); openExpenseEditor(e.id); });
+            const rv = $('[data-receipt]', el);
+            if (rv) rv.addEventListener('click', () => openReceiptViewer(receiptUrl(e), e.title || 'Receipt'));
+            const at = $('[data-attach]', el); const fi = $('#xd-file', el);
+            if (at) {
+                at.addEventListener('click', () => { fi.value = ''; fi.click(); });
+                fi.addEventListener('change', async () => {
+                    const f = fi.files[0]; if (!f) return;
+                    at.classList.add('loading'); at.disabled = true;
+                    try { setData(await uploadReceipt(e.id, await compressImage(f))); close(); toast('Receipt attached', { ic: 'receipt' }); openExpenseDetail(e.id); }
+                    catch (ex) { toastError(ex); at.classList.remove('loading'); at.disabled = false; }
+                });
+            }
             $('[data-del]', el).addEventListener('click', async () => { close(); await deleteExpense(e); });
         },
     });
@@ -1498,6 +1556,7 @@ async function deleteExpense(e) {
                 try {
                     setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/expenses`, {
                         kind: e.kind, title: e.title, amount: majorStr(e.subtotal ?? e.origAmount, e.origCurrency), currency: e.origCurrency, rate: e.rate,
+                        receipt: e.receipt || undefined,
                         tip: e.tip ? (e.tip.kind === 'fixed' ? { kind: 'fixed', value: majorStr(e.tip.amount, e.origCurrency) } : { kind: 'pct', value: e.tip.value, afterTax: e.tip.afterTax }) : undefined,
                         tax: e.tax ? { region: e.tax.region, rate: e.tax.region === 'custom' ? Math.round(e.tax.rate * 100000) / 1000 : undefined } : undefined,
                         payerId: e.payerId, date: e.date, category: e.category, notes: e.notes, splitMode: e.splitMode,
@@ -1532,6 +1591,7 @@ function openExpenseEditor(id = null, preset = {}) {
         toId: ex.kind === 'transfer' ? ex.shares[0]?.m : null,
         taxOn: !!ex.tax, taxRegion: ex.tax?.region || localStorage.getItem('splitcount-tax-region') || 'QC',
         taxCustom: ex.tax?.region === 'custom' ? String(Math.round(ex.tax.rate * 100000) / 1000) : (localStorage.getItem('splitcount-tax-custom') || ''),
+        receiptKey: ex.receipt || null,
         tipOn: !!ex.tip, tipKind: ex.tip?.kind || 'pct', tipAfterTax: !!ex.tip?.afterTax,
         tipPct: ex.tip?.kind === 'pct' ? String(ex.tip.value) : (localStorage.getItem('splitcount-tip-pct') || '15'),
         tipFixed: ex.tip?.kind === 'fixed' ? majorStr(ex.tip.amount, ex.origCurrency) : '',
@@ -1598,6 +1658,11 @@ function openExpenseEditor(id = null, preset = {}) {
             <div class="row-2">
                 <div class="field"><label for="x-date">Date</label><input class="input" type="date" id="x-date" value="${esc(ed.date)}" max="2100-12-31"></div>
                 <div class="field" id="noteF"><label for="x-notes">Note <span class="muted" style="font-weight:500">(optional)</span></label><input class="input" id="x-notes" maxlength="500" value="${esc(ed.kind === 'transfer' ? ed.title : ed.notes)}" placeholder="${ed.kind === 'transfer' ? 'e.g. e-Transfer, cash' : 'Add details'}"></div>
+            </div>
+            <div class="field receipt-field" id="receiptF">
+                <label>Receipt <span class="muted" style="font-weight:500">(optional)</span></label>
+                <div id="rcBox"></div>
+                <input type="file" id="x-receipt" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
             </div>
             <div id="splitSection" class="${ed.kind === 'transfer' ? 'hidden' : ''}">
                 <div class="split-head"><span class="label">${ed.kind === 'income' ? 'Shared with' : 'Split'}</span><button type="button" class="btn btn-ghost btn-sm" id="allNone">Select all</button></div>
@@ -1836,6 +1901,34 @@ function openExpenseEditor(id = null, preset = {}) {
             $('#x-tax', el).addEventListener('change', (e) => { ed.taxOn = e.target.checked; updatePreview(); if (ed.taxOn && ed.taxRegion === 'custom' && !ed.taxCustom) $('#x-taxpct', el).focus(); });
             $('#x-taxreg', el).addEventListener('change', (e) => { ed.taxRegion = e.target.value; if (!ed.taxOn) { ed.taxOn = true; $('#x-tax', el).checked = true; } updatePreview(); if (ed.taxRegion === 'custom') $('#x-taxpct', el).focus(); });
             $('#x-taxpct', el).addEventListener('input', (e) => { ed.taxCustom = e.target.value; updatePreview(); });
+            const renderReceipt = () => {
+                const src = ed.receiptPreview || (ed.receiptKey && !ed.receiptRemove ? `/api/groups/${encodeURIComponent(S.groupId)}/receipts/${encodeURIComponent(ed.receiptKey)}` : null);
+                $('#rcBox', el).innerHTML = src
+                    ? `<div class="rc-item"><button type="button" class="rc-thumb" data-rc-view aria-label="View receipt"><img src="${esc(src)}" alt=""></button>
+                        <div class="rc-meta"><strong>${ed.receiptPreview ? 'New photo' : 'Receipt attached'}</strong><span>${ed.receiptPreview ? 'Uploads on save' : 'Tap to view'}</span></div>
+                        <div class="rc-actions"><button type="button" class="btn btn-secondary btn-sm" data-rc-pick>Replace</button><button type="button" class="icon-btn sm" data-rc-remove aria-label="Remove receipt">${icon('trash')}</button></div></div>`
+                    : `<button type="button" class="rc-add" data-rc-pick>${icon('camera')}<span><strong>Add a receipt photo</strong><small>Take a photo or choose one from your library</small></span></button>`;
+            };
+            renderReceipt();
+            const rcInput = $('#x-receipt', el);
+            $('#receiptF', el).addEventListener('click', (e) => {
+                if (e.target.closest('[data-rc-pick]')) { rcInput.value = ''; rcInput.click(); }
+                else if (e.target.closest('[data-rc-remove]')) {
+                    if (ed.receiptPreview) { URL.revokeObjectURL(ed.receiptPreview); ed.receiptPreview = null; ed.receiptBlob = null; }
+                    else ed.receiptRemove = true;
+                    renderReceipt();
+                } else if (e.target.closest('[data-rc-view]')) openReceiptViewer($('.rc-thumb img', el).src);
+            });
+            rcInput.addEventListener('change', async () => {
+                const f = rcInput.files[0]; if (!f) return;
+                const box = $('#rcBox', el); box.classList.add('loading');
+                try {
+                    const blob = await compressImage(f);
+                    if (ed.receiptPreview) URL.revokeObjectURL(ed.receiptPreview);
+                    ed.receiptBlob = blob; ed.receiptPreview = URL.createObjectURL(blob); ed.receiptRemove = false;
+                    renderReceipt();
+                } catch (ex) { toastError(ex); } finally { box.classList.remove('loading'); }
+            });
             $('#x-tip', el).addEventListener('change', (e) => { ed.tipOn = e.target.checked; updatePreview(); });
             $('#x-tippct', el).addEventListener('input', (e) => { ed.tipPct = e.target.value; ed.tipCustomOpen = true; updatePreview(); });
             $('#x-tipfixed', el).addEventListener('input', (e) => { ed.tipFixed = e.target.value; updatePreview(); });
@@ -1915,9 +2008,19 @@ function openExpenseEditor(id = null, preset = {}) {
                 await withBusy($('.sheet-foot .btn-primary', el), async () => {
                     try {
                         const path = `/api/groups/${encodeURIComponent(S.groupId)}/expenses${id ? `/${encodeURIComponent(id)}` : ''}`;
-                        setData(await api(id ? 'PUT' : 'POST', path, body));
+                        let data = await api(id ? 'PUT' : 'POST', path, body);
+                        const eid = id || data.createdId;
+                        let rcErr = null;
+                        if (eid && ed.receiptBlob) {
+                            try { data = await uploadReceipt(eid, ed.receiptBlob); } catch (ex) { rcErr = ex; }
+                        } else if (eid && ed.receiptRemove && ed.receiptKey) {
+                            try { data = await api('DELETE', `/api/groups/${encodeURIComponent(S.groupId)}/expenses/${encodeURIComponent(eid)}/receipt`); } catch (ex) { rcErr = ex; }
+                        }
+                        if (ed.receiptPreview) URL.revokeObjectURL(ed.receiptPreview);
+                        setData(data);
                         close();
-                        toast(id ? 'Saved' : ed.kind === 'transfer' ? 'Payment recorded' : ed.kind === 'income' ? 'Income added' : 'Expense added');
+                        if (rcErr) toast(`Saved, but the receipt could not be updated: ${rcErr.message}`, { error: true });
+                        else toast(id ? 'Changes saved' : ed.kind === 'transfer' ? 'Payment recorded' : ed.kind === 'income' ? 'Income added' : 'Expense added');
                     } catch (ex) { fail(ex.message); }
                 });
             });

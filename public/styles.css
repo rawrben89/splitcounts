@@ -1021,6 +1021,37 @@ svg.i { width: 18px; height: 18px; flex-shrink: 0; }
 .share-actions { display: flex; gap: 8px; margin-bottom: 4px; }
 .share-actions .btn { flex: 1; }
 
+/* Receipts */
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rc-add {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left;
+    border-radius: var(--r); border: 1.5px dashed var(--line-2, var(--line)); background: var(--surface-2); color: var(--ink);
+    cursor: pointer; transition: border-color .15s, background .15s;
+}
+.rc-add:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
+.rc-add > svg { width: 22px; height: 22px; flex: none; color: var(--primary); }
+.rc-add span { display: flex; flex-direction: column; }
+.rc-add strong { font-size: 14.5px; font-weight: 700; }
+.rc-add small { font-size: 12.5px; color: var(--muted); }
+.rc-add-inline { margin: 0 0 14px; }
+.rc-add.loading, #rcBox.loading { opacity: .55; pointer-events: none; }
+.rc-item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--r); background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--line); }
+.rc-thumb { width: 56px; height: 56px; flex: none; padding: 0; border: 0; border-radius: 10px; overflow: hidden; cursor: zoom-in; background: var(--line); }
+.rc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rc-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.rc-meta strong { font-size: 14px; font-weight: 700; }
+.rc-meta span { font-size: 12.5px; color: var(--muted); }
+.rc-actions { display: flex; align-items: center; gap: 6px; }
+.xd-receipt { position: relative; display: block; width: 100%; max-height: 220px; margin: 0 0 14px; padding: 0; border: 0; border-radius: var(--r); overflow: hidden; cursor: zoom-in; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.xd-receipt img { display: block; width: 100%; height: 220px; object-fit: cover; object-position: top; }
+.xd-receipt-tag { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: #fff; background: rgba(15, 15, 25, .72); backdrop-filter: blur(6px); }
+.xd-receipt-tag svg { width: 14px; height: 14px; }
+.x-rc { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--muted); }
+.x-rc svg { width: 14px; height: 14px; }
+.receipt-viewer .sheet-body { padding-top: 0; }
+.rv-wrap { display: flex; justify-content: center; background: var(--surface-2); border-radius: var(--r); overflow: auto; max-height: 70vh; }
+.rv-wrap img { max-width: 100%; height: auto; display: block; }
+
 /* Couples */
 .av-couple { position: relative; display: inline-block; width: var(--s); height: var(--s); flex: none; }
 .av-couple > .av { position: absolute; box-shadow: 0 0 0 2px var(--surface); }

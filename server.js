@@ -100,6 +100,7 @@ CREATE INDEX IF NOT EXISTS activity_group ON activity(group_id, id);
   if (!cols.has('subtotal')) db.exec('ALTER TABLE expenses ADD COLUMN subtotal INTEGER');
   const mcols = new Set(db.prepare('PRAGMA table_info(members)').all().map((c) => c.name));
   if (!mcols.has('partner_id')) db.exec('ALTER TABLE members ADD COLUMN partner_id TEXT');
+  if (!cols.has('receipt')) db.exec("ALTER TABLE expenses ADD COLUMN receipt TEXT NOT NULL DEFAULT ''");
   if (!cols.has('tip_kind')) db.exec("ALTER TABLE expenses ADD COLUMN tip_kind TEXT NOT NULL DEFAULT ''");
   if (!cols.has('tip_value')) db.exec('ALTER TABLE expenses ADD COLUMN tip_value REAL NOT NULL DEFAULT 0');
   if (!cols.has('tip_after_tax')) db.exec('ALTER TABLE expenses ADD COLUMN tip_after_tax INTEGER NOT NULL DEFAULT 0');
@@ -112,6 +113,46 @@ const TAX_REGIONS = {
   NS: [0.14], NB: [0.15], NL: [0.15], PE: [0.15], YT: [0.05], NT: [0.05], NU: [0.05],
 };
 function taxOn(subtotal, parts) { return parts.reduce((t, r) => t + Math.round(subtotal * r), 0); }
+
+// ───────────────────────── receipts ─────────────────────────
+// Photos live in DATA_DIR/receipts/<groupId>/<key>.<ext>. Keys are random, so files can be cached forever.
+const RECEIPT_DIR = path.join(DATA_DIR, 'receipts');
+const RECEIPT_MAX = 6 * 1024 * 1024;
+const RECEIPT_KEY = /^[A-Za-z0-9_-]{10,40}$/;
+const IMAGE_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+fs.mkdirSync(RECEIPT_DIR, { recursive: true });
+function sniffImage(buf) {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+function receiptFile(groupId, key) {
+  if (!RECEIPT_KEY.test(key) || !/^[A-Za-z0-9_-]+$/.test(groupId)) return null;
+  for (const ext of Object.keys(IMAGE_TYPES)) {
+    const f = path.join(RECEIPT_DIR, groupId, `${key}.${ext}`);
+    if (fs.existsSync(f)) return { file: f, type: IMAGE_TYPES[ext] };
+  }
+  return null;
+}
+function removeReceipt(groupId, key) { const r = key && receiptFile(groupId, key); if (r) fs.rmSync(r.file, { force: true }); }
+// Deleted expenses keep their photo for a day so "Undo" can restore it; then unreferenced files are removed.
+function sweepReceipts() {
+  try {
+    const used = new Set(db.prepare("SELECT group_id || '/' || receipt AS k FROM expenses WHERE receipt != ''").all().map((r) => r.k));
+    const groups = new Set(db.prepare('SELECT id FROM groups').all().map((r) => r.id));
+    for (const gid of fs.readdirSync(RECEIPT_DIR)) {
+      const dir = path.join(RECEIPT_DIR, gid);
+      if (!groups.has(gid)) { fs.rmSync(dir, { recursive: true, force: true }); continue; }
+      for (const f of fs.readdirSync(dir)) {
+        const key = f.replace(/\.[a-z]+$/, '');
+        if (!used.has(`${gid}/${key}`) && Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 24 * 3600e3) fs.rmSync(path.join(dir, f), { force: true });
+      }
+    }
+  } catch (e) { console.error('receipt sweep failed', e); }
+}
+setTimeout(sweepReceipts, 10e3).unref();
+setInterval(sweepReceipts, 6 * 3600e3).unref();
 
 // ───────────────────────── helpers ─────────────────────────
 const now = () => Date.now();
@@ -316,6 +357,7 @@ function expenseRow(e) {
     splitMode: e.split_mode, splitInput: JSON.parse(e.split_input), shares: JSON.parse(e.shares),
     subtotal: e.subtotal,
     tax: e.tax_region ? { region: e.tax_region, rate: e.tax_rate, subtotal: e.subtotal, amount: e.orig_amount - e.subtotal - (e.tip_amount || 0) } : null,
+    receipt: e.receipt || null,
     tip: e.tip_kind ? { kind: e.tip_kind, value: e.tip_value, afterTax: !!e.tip_after_tax, amount: e.tip_amount } : null,
     createdBy: e.created_by, createdAt: e.created_at, updatedBy: e.updated_by, updatedAt: e.updated_at,
   };
@@ -517,7 +559,7 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) => {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler, auth: opts.auth !== false });
+  routes.push({ method, re, keys, handler, auth: opts.auth !== false, raw: !!opts.raw });
 };
 
 // auth
@@ -642,6 +684,7 @@ route('DELETE', '/api/groups/:id', ({ user, params }) => {
   const { group } = membership(params.id, user);
   if (group.owner_id !== user.id) throw new HttpError(403, 'Only the group owner can delete this group');
   db.prepare('DELETE FROM groups WHERE id = ?').run(params.id);
+  fs.rmSync(path.join(RECEIPT_DIR, params.id), { recursive: true, force: true });
   afterChange(params.id);
   return { ok: true };
 });
@@ -748,16 +791,20 @@ route('POST', '/api/groups/:id/expenses', ({ user, params, body }) => {
   const { group, me } = membership(params.id, user);
   const x = buildExpense(params.id, group, body);
   const t = now();
+  const newId = uid();
   tx(() => {
     if (db.prepare('SELECT COUNT(*) AS n FROM expenses WHERE group_id = ?').get(params.id).n >= 10000) throw bad('This group has reached the maximum number of entries');
-    db.prepare(`INSERT INTO expenses (id, group_id, kind, title, amount, orig_amount, orig_currency, rate, payer_id, date, category, notes, split_mode, split_input, shares, created_by, created_at, updated_by, updated_at, tax_region, tax_rate, subtotal, tip_kind, tip_value, tip_after_tax, tip_amount)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      uid(), params.id, x.kind, x.title, x.amount, x.origAmount, x.origCurrency, x.rate, x.payerId, x.date, x.category, x.notes,
-      x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, t, me.name, t, x.taxRegion, x.taxRate, x.subtotal, x.tipKind, x.tipValue, x.tipAfterTax, x.tipAmount);
+    // Undo of a delete may bring back the photo, if it still exists and no other entry uses it.
+    const rk = typeof body.receipt === 'string' && receiptFile(params.id, body.receipt)
+      && !db.prepare('SELECT 1 FROM expenses WHERE group_id = ? AND receipt = ?').get(params.id, body.receipt) ? body.receipt : '';
+    db.prepare(`INSERT INTO expenses (id, group_id, kind, title, amount, orig_amount, orig_currency, rate, payer_id, date, category, notes, split_mode, split_input, shares, created_by, created_at, updated_by, updated_at, tax_region, tax_rate, subtotal, tip_kind, tip_value, tip_after_tax, tip_amount, receipt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      newId, params.id, x.kind, x.title, x.amount, x.origAmount, x.origCurrency, x.rate, x.payerId, x.date, x.category, x.notes,
+      x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, t, me.name, t, x.taxRegion, x.taxRate, x.subtotal, x.tipKind, x.tipValue, x.tipAfterTax, x.tipAmount, rk);
     touch(params.id, user, me, x.kind, x.kind === 'transfer' ? `recorded a payment: ${describeExpense(x, group.currency)}` : `added ${describeExpense(x, group.currency)}`);
   });
   afterChange(params.id);
-  return groupPayload(params.id, user);
+  return { ...groupPayload(params.id, user), createdId: newId };
 });
 
 route('PUT', '/api/groups/:id/expenses/:eid', ({ user, params, body }) => {
@@ -773,6 +820,54 @@ route('PUT', '/api/groups/:id/expenses/:eid', ({ user, params, body }) => {
   });
   afterChange(params.id);
   return groupPayload(params.id, user);
+});
+
+// receipts
+route('POST', '/api/groups/:id/expenses/:eid/receipt', ({ user, params, body, req }) => {
+  const { group, me } = membership(params.id, user);
+  rateLimit('receipt:' + user.id, 120, 60 * 60e3);
+  const e = db.prepare('SELECT * FROM expenses WHERE id = ? AND group_id = ?').get(params.eid, params.id);
+  if (!e) throw new HttpError(404, 'This entry has been deleted');
+  if (!Buffer.isBuffer(body) || !body.length) throw bad('No photo was received');
+  const ext = sniffImage(body);
+  if (!ext) throw bad('Only JPEG, PNG or WebP photos are supported');
+  if (db.prepare("SELECT COUNT(*) AS n FROM expenses WHERE group_id = ? AND receipt != ''").get(params.id).n >= 5000) throw bad('This group has reached the maximum number of receipts');
+  const key = uid() + uid();
+  fs.mkdirSync(path.join(RECEIPT_DIR, params.id), { recursive: true });
+  fs.writeFileSync(path.join(RECEIPT_DIR, params.id, `${key}.${ext}`), body);
+  tx(() => {
+    db.prepare('UPDATE expenses SET receipt = ?, updated_by = ?, updated_at = ? WHERE id = ?').run(key, me.name, now(), e.id);
+    touch(params.id, user, me, 'edit', `${e.receipt ? 'replaced the receipt on' : 'attached a receipt to'} ${describeExpense(expenseRow(e), group.currency)}`);
+  });
+  removeReceipt(params.id, e.receipt);
+  afterChange(params.id);
+  return groupPayload(params.id, user);
+}, { raw: true });
+
+route('DELETE', '/api/groups/:id/expenses/:eid/receipt', ({ user, params }) => {
+  const { group, me } = membership(params.id, user);
+  const e = db.prepare('SELECT * FROM expenses WHERE id = ? AND group_id = ?').get(params.eid, params.id);
+  if (!e) throw new HttpError(404, 'This entry has been deleted');
+  if (e.receipt) {
+    tx(() => {
+      db.prepare("UPDATE expenses SET receipt = '', updated_by = ?, updated_at = ? WHERE id = ?").run(me.name, now(), e.id);
+      touch(params.id, user, me, 'edit', `removed the receipt from ${describeExpense(expenseRow(e), group.currency)}`);
+    });
+    removeReceipt(params.id, e.receipt);
+    afterChange(params.id);
+  }
+  return groupPayload(params.id, user);
+});
+
+route('GET', '/api/groups/:id/receipts/:key', ({ user, params, res }) => {
+  membership(params.id, user);
+  const r = receiptFile(params.id, params.key);
+  if (!r) throw new HttpError(404, 'Receipt not found');
+  res.writeHead(200, {
+    'Content-Type': r.type, 'Content-Length': fs.statSync(r.file).size,
+    'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Disposition': 'inline',
+  });
+  fs.createReadStream(r.file).pipe(res);
 });
 
 route('DELETE', '/api/groups/:id/expenses/:eid', ({ user, params }) => {
@@ -872,7 +967,7 @@ route('GET', '/api/health', () => ({ ok: true }), { auth: false });
 // ───────────────────────── static files ─────────────────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8' };
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://cloudflareinsights.com; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
@@ -918,11 +1013,13 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-function readBody(req) {
+function readBody(req, raw = false) {
   return new Promise((resolve, reject) => {
+    const limit = raw ? RECEIPT_MAX : 2_000_000;
     let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > 2_000_000) { reject(new HttpError(413, 'Request too large')); req.destroy(); } else chunks.push(c); });
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new HttpError(413, raw ? 'The photo is too large (maximum 6 MB)' : 'Request too large')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => {
+      if (raw) return resolve(Buffer.concat(chunks));
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(bad('Invalid JSON')); }
     });
@@ -948,7 +1045,7 @@ const server = http.createServer(async (req, res) => {
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
     const user = currentUser(req);
     if (r.auth && !user) throw new HttpError(401, 'Please log in to continue');
-    const body = req.method === 'GET' ? {} : await readBody(req);
+    const body = req.method === 'GET' ? {} : await readBody(req, r.raw);
     const out = await r.handler({ req, res, url, params, user, body });
     if (out !== undefined && !res.headersSent) {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
