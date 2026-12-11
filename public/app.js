@@ -72,11 +72,14 @@ const TAXES = {
 const pctStr = (r) => `${Math.round(r * 100000) / 1000}%`;
 const taxParts = (region, customPct) => region === 'custom' ? (parseAmount(customPct) > 0 ? [Math.round(parseAmount(customPct) * 1000) / 100000] : null) : TAXES[region]?.p || null;
 const taxAmount = (subtotal, parts) => parts.reduce((t, r) => t + Math.round(subtotal * r), 0);
+const TIP_PRESETS = [10, 15, 18, 20];
+const tipLabel = (tip) => tip.kind === 'pct' ? `Tip ${Math.round(tip.value * 100) / 100}%${tip.afterTax ? ' (after tax)' : ''}` : 'Tip';
 const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : `${tax.region} · ${TAXES[tax.region]?.d || pctStr(tax.rate)}`;
 
 const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
 
 const I = {
+    heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     back: '<path d="M15 18l-6-6 6-6"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
@@ -290,6 +293,7 @@ const S = {
     cat: '',
     mineOnly: false,
     simplify: localStorage.getItem('splitcount-simplify') !== '0',
+    combine: localStorage.getItem('splitcount-combine-couples') !== '0',
     activity: null,
     activityMore: false,
     es: null,
@@ -539,12 +543,12 @@ function viewAuth(mode, invite = null) {
         <section class="auth-hero">
             <a class="brand" href="/login"><span class="brand-mark"></span>SplitCount</a>
             <div class="auth-pitch">
-                <h1>Share expenses.<br>Not the headache.</h1>
-                <p>Track trips, flatmates and dinners with friends. Everyone sees the same numbers, live.</p>
+                <h1>Shared expenses,<br>clearly accounted for.</h1>
+                <p>Track costs for trips, households and events. Every member sees the same figures in real time.</p>
                 <ul class="auth-points">
-                    <li><span class="dot">${icon('scale')}</span>Split equally, by amounts, percent or shares</li>
-                    <li><span class="dot">${icon('link')}</span>Invite friends with a single link</li>
-                    <li><span class="dot">${icon('check')}</span>Settle up in the fewest payments</li>
+                    <li><span class="dot">${icon('scale')}</span>Split equally, by amount, percentage or shares</li>
+                    <li><span class="dot">${icon('link')}</span>Invite members with a secure link</li>
+                    <li><span class="dot">${icon('check')}</span>Settle balances in the fewest payments</li>
                 </ul>
             </div>
             <div class="auth-receipt" aria-hidden="true">
@@ -559,7 +563,7 @@ function viewAuth(mode, invite = null) {
                 ${inviteHtml}
                 ${pendingImport ? `<div class="banner"><span class="b-ic">${icon('upload')}</span><div class="b-tx"><strong>Your saved groups are ready to import</strong>Log in or create an account to keep them.</div></div>` : ''}
                 <h2>${signup ? 'Create your account' : 'Welcome back'}</h2>
-                <p class="lede">${signup ? 'It takes less than a minute. Free, no ads.' : 'Log in to see your groups and balances.'}</p>
+                <p class="lede">${signup ? 'Free to use. Setup takes less than a minute.' : 'Log in to view your groups and balances.'}</p>
                 <form id="authForm" novalidate>
                     <div class="form-error" id="authErr"></div>
                     ${signup ? `<div class="field"><label for="a-name">Your name</label><input class="input" id="a-name" name="name" autocomplete="name" maxlength="40" placeholder="How friends know you" required></div>` : ''}
@@ -598,7 +602,7 @@ function viewAuth(mode, invite = null) {
             try {
                 const r = await api('POST', signup ? '/api/auth/signup' : '/api/auth/login', body);
                 S.user = r.user;
-                if (signup) toast(`Welcome to SplitCount, ${r.user.name.split(' ')[0]}!`, { ic: 'sparkles' });
+                if (signup) toast(`Welcome to SplitCount, ${r.user.name.split(' ')[0]}.`, { ic: 'sparkles' });
                 route();
             } catch (ex) { err.textContent = ex.message; }
         });
@@ -687,13 +691,13 @@ function renderHome() {
     }) + `
     <main class="page no-tabbar fade-in">
         ${pendingCount ? `<div class="banner"><span class="b-ic">${icon('upload')}</span><div class="b-tx"><strong>${pendingCount} group${pendingCount > 1 ? 's' : ''} from the old SplitCounts app</strong>Import them into your account so you can share them.</div><button type="button" class="btn btn-sm btn-secondary" data-act="import-dismiss">Dismiss</button><button type="button" class="btn btn-sm btn-primary" data-act="import-run">Import</button></div>` : ''}
-        <div class="hello"><h1>Hi ${esc(first)} 👋</h1><p>${groups.length ? `You're in ${groups.length} group${groups.length > 1 ? 's' : ''}.` : "Let's get your first group going."}</p></div>
+        <div class="hello"><h1>Welcome back, ${esc(first)}</h1><p>${groups.length ? `You are a member of ${groups.length} group${groups.length > 1 ? 's' : ''}.` : 'Create your first group to get started.'}</p></div>
         ${groups.length ? `
         <div class="overview">
             <div class="card ov-card ov-main">
                 <div class="eyebrow">Overall${multi ? ` · ${mainCur}` : ''}</div>
                 <div class="big num">${net === 0 ? 'All settled up' : money(net, mainCur, { abs: true })}</div>
-                <div class="sub">${net > 0 ? 'you are owed in total' : net < 0 ? 'you owe in total' : 'Nothing to pay or receive'}</div>
+                <div class="sub">${net > 0 ? 'you are owed in total' : net < 0 ? 'you owe in total' : 'No outstanding balances'}</div>
             </div>
             <div class="card ov-card"><div class="eyebrow">You are owed</div><div class="big num pos">${money(totals.owed, mainCur)}</div></div>
             <div class="card ov-card"><div class="eyebrow">You owe</div><div class="big num neg">${money(totals.owe, mainCur)}</div></div>
@@ -706,7 +710,7 @@ function renderHome() {
         <div class="card"><div class="empty">
             ${illo('users')}
             <h3>No groups yet</h3>
-            <p>Create a group for a trip, your flat or a night out, then invite friends with a link.</p>
+            <p>Create a group for a trip, a shared household or an event, then invite members with a link.</p>
             <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
                 <button type="button" class="btn btn-primary btn-lg" data-act="new-group">${icon('plus')}Create a group</button>
                 <button type="button" class="btn btn-secondary btn-lg" data-act="join-link">${icon('link')}I have an invite link</button>
@@ -797,7 +801,7 @@ function openCreateGroup() {
             </div>
             <div class="field"><label for="cg-people">Who's in?</label>
                 <div class="chip-input" id="cg-chips"><input id="cg-people" placeholder="Type a name and press Enter" maxlength="40" autocomplete="off"></div>
-                <span class="hint">Add everyone now, even people without an account. When they open your invite link, they'll pick their name.</span>
+                <span class="hint">Add all participants now, including those without an account. When they open the invite link, they select their name.</span>
             </div>
         </form>`,
         foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="cgForm" class="btn btn-primary">Create group</button>`,
@@ -863,7 +867,7 @@ async function viewJoin(code) {
     try { info = await api('GET', `/api/invite/${encodeURIComponent(code)}`); }
     catch (e) {
         document.title = 'Invite not found · SplitCount';
-        $('#app').innerHTML = `<main class="page page-narrow no-tabbar"><div class="card join-card fade-in"><div class="empty">${illo('link', 'warn')}<h3>This invite doesn't work</h3><p>${esc(e.message)}</p><a class="btn btn-primary" href="/">Go to SplitCount</a></div></div></main>`;
+        $('#app').innerHTML = `<main class="page page-narrow no-tabbar"><div class="card join-card fade-in"><div class="empty">${illo('link', 'warn')}<h3>This invitation is no longer valid</h3><p>${esc(e.message)}</p><a class="btn btn-primary" href="/">Go to SplitCount</a></div></div></main>`;
         return;
     }
     document.title = `Join ${info.group.name} · SplitCount`;
@@ -883,10 +887,10 @@ async function viewJoin(code) {
             </div>
             <form id="joinForm">
                 <div class="form-error" id="joinErr"></div>
-                ${free.length ? `<div class="label">Which one are you?</div><p class="muted" style="font-size:13.5px;margin-top:2px">Pick your name so expenses already added for you are linked to your account.</p>` : ''}
+                ${free.length ? `<div class="label">Select your name</div><p class="muted" style="font-size:13.5px;margin-top:2px">Select your name to link existing expenses to your account.</p>` : ''}
                 <div class="pick-list">
                     ${info.members.map((m) => `<button type="button" class="pick" data-pick="${esc(m.id)}" aria-pressed="${pick === m.id}" ${m.claimed ? 'disabled' : ''}>${av(m, 34)}<span class="nm">${esc(m.name)}</span>${m.claimed ? '<span class="badge pos">Joined</span>' : '<span class="radio"></span>'}</button>`).join('')}
-                    <button type="button" class="pick" data-pick="new" aria-pressed="${pick === 'new'}"><span class="av ghost" style="--s:34px">${icon('plus')}</span><span class="nm">I'm not on the list</span><span class="radio"></span></button>
+                    <button type="button" class="pick" data-pick="new" aria-pressed="${pick === 'new'}"><span class="av ghost" style="--s:34px">${icon('plus')}</span><span class="nm">My name is not listed</span><span class="radio"></span></button>
                 </div>
                 <div class="field ${pick === 'new' ? '' : 'hidden'}" id="joinNameF"><label for="joinName">Your name in this group</label><input class="input" id="joinName" maxlength="40" value="${esc(S.user.name)}"></div>
                 <button class="btn btn-primary btn-lg btn-block" type="submit" ${pick ? '' : 'disabled'}>Join group</button>
@@ -974,6 +978,52 @@ function pairwiseDebts(data = S.data) {
     }).sort((x, y) => y.amount - x.amount);
 }
 
+// Couples: two paired people act as one unit for balances and settling up.
+function hasCouples(d = S.data) { return d.members.some((m) => m.partnerId); }
+function unitOf(id, d = S.data) {
+    const m = d.members.find((x) => x.id === id);
+    if (!m || !m.partnerId || !S.combine || !d.members.some((x) => x.id === m.partnerId)) return id;
+    return [id, m.partnerId].sort().join('+');
+}
+function unitMembers(u, d = S.data) {
+    const ids = u.split('+');
+    return d.members.filter((m) => ids.includes(m.id)).sort((a, b) => (b.id === d.meId) - (a.id === d.meId));
+}
+function unitName(u, opts) {
+    const ids = u.split('+');
+    if (ids.length === 1) return nameOf(ids[0], opts);
+    const ms = unitMembers(u);
+    const meIn = ms.find((m) => m.id === S.data.meId);
+    if (meIn && opts?.you !== false) { const other = ms.find((m) => m !== meIn); return `${opts?.cap === false ? 'you' : 'You'} & ${other.name}`; }
+    return ms.map((m) => m.name).join(' & ');
+}
+function unitAv(u, size = 36) {
+    const ms = unitMembers(u);
+    return ms.length === 1 ? av(ms[0], size) : `<span class="av-couple" style="--s:${size}px">${av(ms[0], Math.round(size * 0.78))}${av(ms[1], Math.round(size * 0.78))}</span>`;
+}
+// Which real person records the payment for a unit: you if you're in it, else someone who joined.
+function unitRep(u) { const ms = unitMembers(u); return (ms.find((m) => m.id === S.data.meId) || ms.find((m) => m.claimed) || ms[0]).id; }
+function unitBalances(bal) {
+    const out = {};
+    for (const [id, b] of Object.entries(bal)) { const u = unitOf(id); out[u] = (out[u] || 0) + b; }
+    return out;
+}
+function unitPairwise(data = S.data) {
+    const agg = {};
+    for (const t of pairwiseDebts(data)) {
+        const f = unitOf(t.from), to = unitOf(t.to);
+        if (f === to) continue;
+        const [a, b] = f < to ? [f, to] : [to, f];
+        const k = a + '|' + b;
+        agg[k] = (agg[k] || 0) + (f === a ? t.amount : -t.amount);
+    }
+    return Object.entries(agg).filter(([, v]) => v).map(([k, v]) => { const [a, b] = k.split('|'); return v > 0 ? { from: a, to: b, amount: v } : { from: b, to: a, amount: -v }; }).sort((x, y) => y.amount - x.amount);
+}
+function settlePlan() {
+    const bal = computeBalances();
+    return S.simplify ? simplifyDebts(unitBalances(bal)) : unitPairwise();
+}
+
 function myShareOf(e) { const s = e.shares.find((x) => x.m === S.data.meId); return s ? s.c : 0; }
 
 function groupTotals() {
@@ -1044,7 +1094,7 @@ async function viewGroup(id, tab) {
         try { S.data = await api('GET', `/api/groups/${encodeURIComponent(id)}`); }
         catch (e) {
             if (e.status === 401) return;
-            $('#app').innerHTML = topbar({ left: `<a class="icon-btn" href="/" aria-label="Back">${icon('back')}</a>` }) + `<main class="page page-narrow"><div class="card"><div class="empty">${illo('lock', 'warn')}<h3>Can't open this group</h3><p>${esc(e.message)}</p><a class="btn btn-primary" href="/">Back to your groups</a></div></div></main>`;
+            $('#app').innerHTML = topbar({ left: `<a class="icon-btn" href="/" aria-label="Back">${icon('back')}</a>` }) + `<main class="page page-narrow"><div class="card"><div class="empty">${illo('lock', 'warn')}<h3>This group is unavailable</h3><p>${esc(e.message)}</p><a class="btn btn-primary" href="/">Back to your groups</a></div></div></main>`;
             return;
         }
         if (S.groupId !== id) return;
@@ -1162,6 +1212,8 @@ function bindTab() {
     if (cat) cat.addEventListener('change', () => { S.cat = cat.value; $('#xlist').innerHTML = renderExpenseList(); });
     const simp = $('#simplify');
     if (simp) simp.addEventListener('change', () => { S.simplify = simp.checked; localStorage.setItem('splitcount-simplify', simp.checked ? '1' : '0'); $('#tabBody').innerHTML = renderBalancesTab(); bindTab(); });
+    const comb = $('#combine');
+    if (comb) comb.addEventListener('change', () => { S.combine = comb.checked; localStorage.setItem('splitcount-combine-couples', comb.checked ? '1' : '0'); $('#tabBody').innerHTML = renderBalancesTab(); bindTab(); });
 }
 
 // ── Expenses tab
@@ -1172,7 +1224,7 @@ function renderExpensesTab() {
         return `<div class="card"><div class="empty">
             ${illo('c_receipt')}
             <h3>No expenses yet</h3>
-            <p>${solo ? 'Invite your friends, then add the first expense. Splitting with yourself is no fun.' : 'Add the first expense and SplitCount works out who owes whom.'}</p>
+            <p>${solo ? 'Invite the other participants, then record the first expense.' : 'Record the first expense and SplitCount will calculate who owes whom.'}</p>
             <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
                 ${solo ? `<button type="button" class="btn btn-primary btn-lg" data-act="share">${icon('link')}Invite friends</button><button type="button" class="btn btn-secondary btn-lg" data-act="add-member">${icon('plus')}Add someone</button>` : `<button type="button" class="btn btn-primary btn-lg" data-act="add-expense">${icon('plus')}Add an expense</button>`}
             </div>
@@ -1198,7 +1250,7 @@ function renderExpenseList() {
     if (q) list = list.filter((e) => e.title.toLowerCase().includes(q) || nameOf(e.payerId, { you: false }).toLowerCase().includes(q) || (e.notes || '').toLowerCase().includes(q) || (CATS[e.category]?.l || '').toLowerCase().includes(q));
     if (S.cat === '__mine') list = list.filter((e) => e.payerId === d.meId || e.shares.some((s) => s.m === d.meId));
     else if (S.cat) list = list.filter((e) => e.category === S.cat);
-    if (!list.length) return `<div class="card"><div class="empty">${illo('search')}<h3>No matches</h3><p>Try a different search or filter.</p></div></div>`;
+    if (!list.length) return `<div class="card"><div class="empty">${illo('search')}<h3>No matches</h3><p>Adjust your search or filter.</p></div></div>`;
     const days = [];
     for (const e of list) { const last = days[days.length - 1]; if (last && last.date === e.date) last.items.push(e); else days.push({ date: e.date, items: [e] }); }
     return days.map((day) => {
@@ -1230,7 +1282,7 @@ function expenseRowHtml(e) {
         if (e.payerId === me) { const owe = e.amount - mine; mineHtml = owe > 0 ? right('you owe', owe, 'neg') : right('just you', null, 'muted'); }
         else mineHtml = mine ? right('you get', mine, 'pos') : right('not involved', null, 'muted');
     } else {
-        sub = `${esc(nameOf(e.payerId))} paid ${money(e.amount, cur)}${fx}${e.tax ? ' · incl. tax' : ''}`;
+        sub = `${esc(nameOf(e.payerId))} paid ${money(e.amount, cur)}${fx}${e.tax && e.tip ? ' · incl. tax & tip' : e.tax ? ' · incl. tax' : e.tip ? ' · incl. tip' : ''}`;
         if (e.payerId === me) { const lent = e.amount - mine; mineHtml = lent > 0 ? right('you lent', lent, 'pos') : right('just you', null, 'muted'); }
         else mineHtml = mine ? right('you borrowed', mine, 'neg') : right('not involved', null, 'muted');
     }
@@ -1249,19 +1301,23 @@ document.addEventListener('click', (e) => {
 // ── Balances tab
 function renderBalancesTab() {
     const d = S.data; const cur = d.group.currency;
-    if (d.members.length < 2) return `<div class="card"><div class="empty">${illo('users')}<h3>Just you so far</h3><p>Invite people to the group to start splitting.</p><button type="button" class="btn btn-primary" data-act="share">${icon('link')}Invite friends</button></div></div>`;
-    const bal = computeBalances();
+    if (d.members.length < 2) return `<div class="card"><div class="empty">${illo('users')}<h3>No other members yet</h3><p>Invite members to begin sharing expenses.</p><button type="button" class="btn btn-primary" data-act="share">${icon('link')}Invite friends</button></div></div>`;
+    const bal = unitBalances(computeBalances());
     const max = Math.max(1, ...Object.values(bal).map(Math.abs));
-    const sorted = [...d.members].sort((a, b) => bal[b.id] - bal[a.id]);
-    const txs = S.simplify ? simplifyDebts(bal) : pairwiseDebts();
-    const mineFirst = [...txs].sort((a, b) => ((b.from === d.meId || b.to === d.meId) ? 1 : 0) - ((a.from === d.meId || a.to === d.meId) ? 1 : 0));
+    const units = [...new Set(d.members.map((m) => unitOf(m.id)))].sort((a, b) => bal[b] - bal[a]);
+    const txs = settlePlan();
+    const myUnit = unitOf(d.meId);
+    const isMine = (t) => t.from === myUnit || t.to === myUnit;
+    const mineFirst = [...txs].sort((a, b) => (isMine(b) ? 1 : 0) - (isMine(a) ? 1 : 0));
+    const couples = hasCouples();
     return `
     <div class="section-head"><h2>Balances</h2></div>
-    <div class="card bal-list">
-        ${sorted.map((m) => {
-            const b = bal[m.id] || 0; const w = Math.max(b ? 2 : 0, Math.round((Math.abs(b) / max) * 50));
-            return `<div class="bal-row">
-                <div class="bal-who">${av(m, 32)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}</span></div>
+    <div class="card bal-list ${units.some((u) => u.includes('+')) ? 'has-couples' : ''}">
+        ${units.map((u) => {
+            const b = bal[u] || 0; const w = Math.max(b ? 2 : 0, Math.round((Math.abs(b) / max) * 50));
+            const ms = unitMembers(u); const pair = ms.length > 1;
+            return `<div class="bal-row ${pair ? 'couple' : ''}">
+                <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}Couple</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ' <span class="badge primary">You</span>' : ''}`}</span></div>
                 <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
                     <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? 'settled' : money(b, cur, { sign: true })}</span></div>
             </div>`;
@@ -1269,45 +1325,52 @@ function renderBalancesTab() {
     </div>
     <div class="section-head"><h2>How to settle up</h2></div>
     <div class="card" style="overflow:hidden">
-        ${txs.length ? mineFirst.map((t) => settleRow(t)).join('') : `<div class="empty" style="padding:32px 20px">${illo('check', 'pos')}<h3>All settled up</h3><p>Nobody owes anybody anything.</p></div>`}
+        ${txs.length ? mineFirst.map((t) => settleRow(t)).join('') : `<div class="empty" style="padding:32px 20px">${illo('check', 'pos')}<h3>All settled up</h3><p>There are no outstanding balances.</p></div>`}
         <div class="toggle-row">
-            <div class="t"><strong>Simplify debts</strong><span>Combine debts into the fewest possible payments</span></div>
+            <div class="t"><strong>Simplify debts</strong><span>Reduce the number of payments needed to settle</span></div>
             <label class="switch"><input type="checkbox" id="simplify" ${S.simplify ? 'checked' : ''} aria-label="Simplify debts"><span></span></label>
         </div>
+        ${couples ? `<div class="toggle-row">
+            <div class="t"><strong>Combine couples</strong><span>Couples settle their balance as a single party</span></div>
+            <label class="switch"><input type="checkbox" id="combine" ${S.combine ? 'checked' : ''} aria-label="Combine couples"><span></span></label>
+        </div>` : `<div class="toggle-row"><div class="t"><strong>Couples</strong><span>Link two members so they settle as one party</span></div><button type="button" class="btn btn-secondary btn-sm" data-act="couples">${icon('heart')}Set up</button></div>`}
     </div>`;
 }
 
 function settleRow(t) {
-    const d = S.data; const cur = d.group.currency; const mm = memberMap();
-    const mine = t.from === d.meId || t.to === d.meId;
-    const remind = t.to === d.meId && t.from !== d.meId;
+    const d = S.data; const cur = d.group.currency;
+    const myUnit = unitOf(d.meId);
+    const mine = t.from === myUnit || t.to === myUnit;
+    const remind = t.to === myUnit && t.from !== myUnit;
+    const plural = t.from === d.meId || t.from.includes('+');
     return `<div class="settle-card ${mine ? 'mine' : ''}">
         <div class="settle-flow">
-            ${av(mm[t.from], 36)}<span class="settle-arrow">${icon('right')}</span>${av(mm[t.to], 36)}
-            <div class="tx"><div><strong>${esc(nameOf(t.from))}</strong> ${t.from === d.meId ? 'owe' : 'owes'} <strong>${esc(nameOf(t.to, { cap: false }))}</strong></div><div class="amt num">${money(t.amount, cur)}</div></div>
+            ${unitAv(t.from, 36)}<span class="settle-arrow">${icon('right')}</span>${unitAv(t.to, 36)}
+            <div class="tx"><div><strong>${esc(unitName(t.from))}</strong> ${plural ? 'owe' : 'owes'} <strong>${esc(unitName(t.to, { cap: false }))}</strong></div><div class="amt num">${money(t.amount, cur)}</div></div>
         </div>
         <div class="settle-actions">
             ${remind ? `<button type="button" class="btn btn-secondary btn-sm" data-act="remind" data-from="${esc(t.from)}" data-amt="${t.amount}">${icon('bell')}Remind</button>` : ''}
-            <button type="button" class="btn btn-primary btn-sm" data-act="mark-paid" data-from="${esc(t.from)}" data-to="${esc(t.to)}" data-amt="${t.amount}">${icon('check')}Mark as paid</button>
+            <button type="button" class="btn btn-primary btn-sm" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}Mark as paid</button>
         </div>
     </div>`;
 }
 
 ACTIONS['mark-paid'] = (el) => openExpenseEditor(null, { kind: 'transfer', payerId: el.dataset.from, toId: el.dataset.to, amount: majorStr(+el.dataset.amt, S.data.group.currency) });
 ACTIONS['remind'] = async (el) => {
-    const d = S.data; const who = d.members.find((m) => m.id === el.dataset.from);
-    const text = `Hi ${who.name.split(' ')[0]}! Friendly reminder: you owe me ${money(+el.dataset.amt, d.group.currency)} for “${d.group.name}”. Details: ${location.origin}/g/${d.group.id}/balances`;
+    const d = S.data; const ms = unitMembers(el.dataset.from);
+    const text = `Hello ${ms.map((m) => m.name.split(' ')[0]).join(' and ')}, this is a reminder that ${money(+el.dataset.amt, d.group.currency)} is outstanding to ${unitOf(d.meId).includes('+') ? 'us' : 'me'} for “${d.group.name}”. Details: ${location.origin}/g/${d.group.id}/balances`;
     if (canNativeShare() && isTouch() && await nativeShare({ text })) return;
-    copyWithFeedback(el, text, null, 'Reminder copied. Paste it in your chat');
+    copyWithFeedback(el, text, null, 'Reminder copied to clipboard');
 };
 ACTIONS['settle-up'] = () => {
     const d = S.data;
-    const txs = simplifyDebts(computeBalances());
-    const mineTx = txs.filter((t) => t.from === d.meId || t.to === d.meId);
+    const txs = simplifyDebts(unitBalances(computeBalances()));
+    const myUnit = unitOf(d.meId);
+    const mineTx = txs.filter((t) => t.from === myUnit || t.to === myUnit);
     if (!txs.length) return toast("Everyone's settled up", { ic: 'sparkles' });
-    if (mineTx.length === 1 && mineTx[0].from === d.meId) {
+    if (mineTx.length === 1 && mineTx[0].from === myUnit) {
         const t = mineTx[0];
-        return openExpenseEditor(null, { kind: 'transfer', payerId: t.from, toId: t.to, amount: majorStr(t.amount, d.group.currency) });
+        return openExpenseEditor(null, { kind: 'transfer', payerId: d.meId, toId: unitRep(t.to), amount: majorStr(t.amount, d.group.currency) });
     }
     navigate(`/g/${d.group.id}/balances`);
 };
@@ -1316,7 +1379,7 @@ ACTIONS['settle-up'] = () => {
 function renderStatsTab() {
     const d = S.data; const cur = d.group.currency;
     const exps = d.expenses.filter((e) => e.kind === 'expense');
-    if (!exps.length) return `<div class="card"><div class="empty">${illo('chart')}<h3>No stats yet</h3><p>Add a few expenses to see where the money goes.</p></div></div>`;
+    if (!exps.length) return `<div class="card"><div class="empty">${illo('chart')}<h3>No stats yet</h3><p>Statistics appear once expenses are recorded.</p></div></div>`;
     const t = groupTotals();
     const byCat = {};
     for (const e of exps) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
@@ -1406,7 +1469,7 @@ function openExpenseDetail(id) {
         </div>
         ${e.notes ? `<div class="xd-notes">${esc(e.notes)}</div>` : ''}
         ${isT ? `<dl class="kv"><dt>From</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>To</dt><dd>${esc(nameOf(e.shares[0]?.m))}</dd>${e.title !== 'Payment' ? `<dt>Note</dt><dd>${esc(e.title)}</dd>` : ''}</dl>` : `
-        ${e.tax ? `<dl class="kv"><dt>Subtotal</dt><dd class="num">${money(e.tax.subtotal, e.origCurrency)}</dd><dt>${esc(taxLabel(e.tax))}</dt><dd class="num">${money(e.tax.amount, e.origCurrency)}</dd><dt><strong>Total</strong></dt><dd class="num"><strong>${money(e.origAmount, e.origCurrency)}</strong></dd></dl>` : ''}
+        ${e.subtotal != null ? `<dl class="kv"><dt>Subtotal</dt><dd class="num">${money(e.subtotal, e.origCurrency)}</dd>${e.tax ? `<dt>${esc(taxLabel(e.tax))}</dt><dd class="num">${money(e.tax.amount, e.origCurrency)}</dd>` : ''}${e.tip ? `<dt>${esc(tipLabel(e.tip))}</dt><dd class="num">${money(e.tip.amount, e.origCurrency)}</dd>` : ''}<dt><strong>Total</strong></dt><dd class="num"><strong>${money(e.origAmount, e.origCurrency)}</strong></dd></dl>` : ''}
         <dl class="kv"><dt>${e.kind === 'income' ? 'Received by' : 'Paid by'}</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>Category</dt><dd><span class="kv-cat" style="--tint:${cat.t}">${icon(cat.i)}${esc(cat.l)}</span></dd><dt>Split</dt><dd>${esc(modeLabel)}</dd></dl>
         <div class="eyebrow" style="margin:4px 0 6px">${e.kind === 'income' ? 'Who gets what' : 'Who owes what'}</div>
         <div class="xd-shares">${e.shares.map((s) => {
@@ -1434,7 +1497,8 @@ async function deleteExpense(e) {
             onAction: async () => {
                 try {
                     setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/expenses`, {
-                        kind: e.kind, title: e.title, amount: majorStr(e.tax ? e.tax.subtotal : e.origAmount, e.origCurrency), currency: e.origCurrency, rate: e.rate,
+                        kind: e.kind, title: e.title, amount: majorStr(e.subtotal ?? e.origAmount, e.origCurrency), currency: e.origCurrency, rate: e.rate,
+                        tip: e.tip ? (e.tip.kind === 'fixed' ? { kind: 'fixed', value: majorStr(e.tip.amount, e.origCurrency) } : { kind: 'pct', value: e.tip.value, afterTax: e.tip.afterTax }) : undefined,
                         tax: e.tax ? { region: e.tax.region, rate: e.tax.region === 'custom' ? Math.round(e.tax.rate * 100000) / 1000 : undefined } : undefined,
                         payerId: e.payerId, date: e.date, category: e.category, notes: e.notes, splitMode: e.splitMode,
                         splits: e.splitInput.map((s) => ({ memberId: s.m, value: s.v })),
@@ -1454,7 +1518,7 @@ ACTIONS['add-expense'] = () => openExpenseEditor();
 function openExpenseEditor(id = null, preset = {}) {
     const d = S.data; const gcur = d.group.currency;
     if (!id && d.members.length < 2) {
-        toast('Add at least one more person to split with');
+        toast('Add at least one more member to split expenses');
         return openShare();
     }
     const ex = id ? d.expenses.find((x) => x.id === id) : null;
@@ -1468,14 +1532,19 @@ function openExpenseEditor(id = null, preset = {}) {
         toId: ex.kind === 'transfer' ? ex.shares[0]?.m : null,
         taxOn: !!ex.tax, taxRegion: ex.tax?.region || localStorage.getItem('splitcount-tax-region') || 'QC',
         taxCustom: ex.tax?.region === 'custom' ? String(Math.round(ex.tax.rate * 100000) / 1000) : (localStorage.getItem('splitcount-tax-custom') || ''),
+        tipOn: !!ex.tip, tipKind: ex.tip?.kind || 'pct', tipAfterTax: !!ex.tip?.afterTax,
+        tipPct: ex.tip?.kind === 'pct' ? String(ex.tip.value) : (localStorage.getItem('splitcount-tip-pct') || '15'),
+        tipFixed: ex.tip?.kind === 'fixed' ? majorStr(ex.tip.amount, ex.origCurrency) : '',
     } : {
         kind: 'expense', title: '', amount: '', currency: gcur, rate: '', payerId: d.meId, date: todayISO(), category: 'other', catTouched: false, notes: '',
         mode: 'equal', included: new Set(d.members.map((m) => m.id)), values: {}, toId: null,
         taxOn: localStorage.getItem(`splitcount-tax-on-${d.group.id}`) === '1',
         taxRegion: localStorage.getItem('splitcount-tax-region') || 'QC', taxCustom: localStorage.getItem('splitcount-tax-custom') || '',
+        tipOn: false, tipKind: 'pct', tipAfterTax: localStorage.getItem('splitcount-tip-after-tax') === '1',
+        tipPct: localStorage.getItem('splitcount-tip-pct') || '15', tipFixed: '',
         ...preset,
     };
-    if (ex && ex.tax) ed.amount = majorStr(ex.tax.subtotal, ex.origCurrency); // edit the pre-tax amount
+    if (ex && ex.subtotal != null) ed.amount = majorStr(ex.subtotal, ex.origCurrency); // edit the amount before tax/tip
     ed.autoFill = !ex; // values were generated by us (not typed), so they can be re-spread
     if (ed.kind === 'transfer' && !ed.toId) ed.toId = d.members.find((m) => m.id !== ed.payerId)?.id;
     if (!d.members.some((m) => m.id === ed.payerId)) ed.payerId = d.meId;
@@ -1498,13 +1567,27 @@ function openExpenseEditor(id = null, preset = {}) {
             </div>
             <div class="tax-row ${ed.taxOn ? 'on' : ''}" id="taxRow">
                 <label class="switch"><input type="checkbox" id="x-tax" ${ed.taxOn ? 'checked' : ''} aria-label="Add sales tax"><span></span></label>
-                <label for="x-tax" class="tax-lbl"><strong>Add sales tax</strong><span id="taxHint">${ed.taxOn ? 'Amount above is before tax' : 'Off: amount is the final total'}</span></label>
+                <label for="x-tax" class="tax-lbl"><strong>Add sales tax</strong><span id="taxHint">${ed.taxOn ? 'The amount entered is before tax' : 'Off: the amount entered is the final total'}</span></label>
                 <div class="tax-controls">
                     <select class="select tax-sel" id="x-taxreg" aria-label="Province">${Object.entries(TAXES).map(([k, t]) => `<option value="${k}" ${k === ed.taxRegion ? 'selected' : ''}>${k === 'custom' ? 'Custom rate…' : `${k} · ${t.d}`}</option>`).join('')}</select>
                     <span class="tax-custom ${ed.taxRegion === 'custom' ? '' : 'hidden'}"><input class="input num" id="x-taxpct" inputmode="decimal" placeholder="0" value="${esc(ed.taxCustom)}" aria-label="Custom tax rate in percent"><span>%</span></span>
                 </div>
-                <div class="tax-sum num" id="taxSum"></div>
             </div>
+            <div class="tax-row tip-row ${ed.tipOn ? 'on' : ''}" id="tipRow">
+                <label class="switch"><input type="checkbox" id="x-tip" ${ed.tipOn ? 'checked' : ''} aria-label="Add a tip"><span></span></label>
+                <label for="x-tip" class="tax-lbl"><strong>Add a tip</strong><span id="tipHint"></span></label>
+                <div class="tax-controls tip-controls">
+                    <div class="tip-chips" role="group" aria-label="Tip">
+                        ${TIP_PRESETS.map((v) => `<button type="button" class="chip" data-tipopt="${v}">${v}%</button>`).join('')}
+                        <button type="button" class="chip" data-tipopt="custom">Other %</button>
+                        <button type="button" class="chip" data-tipopt="fixed">Amount</button>
+                    </div>
+                    <span class="tax-custom hidden" id="tipPctWrap"><input class="input num" id="x-tippct" inputmode="decimal" placeholder="0" value="${esc(ed.tipPct)}" aria-label="Tip percent"><span>%</span></span>
+                    <span class="tax-custom hidden" id="tipFixedWrap"><input class="input num" id="x-tipfixed" inputmode="decimal" placeholder="0.00" value="${esc(ed.tipFixed)}" aria-label="Tip amount"><span id="tipCur">${esc(ed.currency)}</span></span>
+                    <label class="tip-after hidden" id="tipAfterWrap"><span class="check"><input type="checkbox" id="x-tipafter" ${ed.tipAfterTax ? 'checked' : ''}>${icon('check')}</span>Tip on the total after tax</label>
+                </div>
+            </div>
+            <div class="gross-sum num" id="taxSum"></div>
             <div class="fx-row hidden" id="fxRow"><span>1 <strong id="fxFrom"></strong> =</span><input class="input num" id="x-rate" inputmode="decimal" placeholder="Rate" value="${esc(ed.rate)}" aria-label="Exchange rate"><span><strong>${gcur}</strong></span><span id="fxOut" class="num" style="margin-left:auto"></span></div>
             <div id="nonTransfer">
                 <div class="field"><label for="x-title">${ed.kind === 'income' ? 'What was it?' : 'What was it for?'}</label><input class="input" id="x-title" maxlength="80" placeholder="e.g. Groceries, Dinner at Nonna's, Uber" value="${esc(ed.title)}"></div>
@@ -1545,7 +1628,20 @@ function openExpenseEditor(id = null, preset = {}) {
             const curParts = () => (ed.taxOn && ed.kind !== 'transfer' ? taxParts(ed.taxRegion, ed.taxCustom) : null);
             // Entered amount (pre-tax when tax is on) and the gross total, both in the expense currency's minor units.
             const subtotalMinor = () => { const a = parseAmount(ed.amount); return a > 0 ? Math.round(a * 10 ** digits(ed.currency)) : null; };
-            const grossMinor = () => { const sub = subtotalMinor(); if (sub == null) return null; const parts = curParts(); return parts ? sub + taxAmount(sub, parts) : sub; };
+            const tipActive = () => ed.tipOn && ed.kind !== 'transfer';
+            const tipMinor = (sub, withTax) => {
+                if (!tipActive() || sub == null) return 0;
+                if (ed.tipKind === 'fixed') { const f = parseAmount(ed.tipFixed); return f > 0 ? Math.round(f * 10 ** digits(ed.currency)) : 0; }
+                const pct = parseAmount(ed.tipPct);
+                if (!(pct > 0)) return 0;
+                return Math.round(((ed.tipAfterTax && curParts() ? withTax : sub) * pct) / 100);
+            };
+            const grossMinor = () => {
+                const sub = subtotalMinor(); if (sub == null) return null;
+                const parts = curParts(); const withTax = parts ? sub + taxAmount(sub, parts) : sub;
+                return withTax + tipMinor(sub, withTax);
+            };
+            const preLabel = () => { const t = !!curParts(); const tp = tipActive(); return t && tp ? ' (before tax & tip)' : t ? ' (before tax)' : tp ? ' (before tip)' : ''; };
             const convertedTotal = () => {
                 const g = grossMinor();
                 if (g == null) return null;
@@ -1559,11 +1655,31 @@ function openExpenseEditor(id = null, preset = {}) {
                 row.classList.toggle('hidden', ed.kind === 'transfer');
                 row.classList.toggle('on', ed.taxOn);
                 $('.tax-custom', el).classList.toggle('hidden', ed.taxRegion !== 'custom');
-                $('#taxHint', el).textContent = ed.taxOn ? 'Amount above is before tax' : 'Off: amount is the final total';
+                $('#taxHint', el).textContent = ed.taxOn ? 'The amount entered is before tax' : 'Off: the amount entered is the final total';
                 const sub = subtotalMinor(); const parts = curParts();
-                $('#taxSum', el).innerHTML = ed.taxOn && sub && parts
-                    ? `<span>${money(sub, ed.currency)}</span><span class="muted">+ ${money(taxAmount(sub, parts), ed.currency)} tax</span><strong>= ${money(sub + taxAmount(sub, parts), ed.currency)}</strong>`
-                    : (ed.taxOn && ed.taxRegion === 'custom' && !parts ? '<span class="muted">Enter the tax rate</span>' : '');
+                // tip row
+                const tipRow = $('#tipRow', el);
+                tipRow.classList.toggle('hidden', ed.kind === 'transfer');
+                tipRow.classList.toggle('on', ed.tipOn);
+                const sel = ed.tipKind === 'fixed' ? 'fixed' : (TIP_PRESETS.includes(parseAmount(ed.tipPct)) && !ed.tipCustomOpen ? String(parseAmount(ed.tipPct)) : 'custom');
+                $$('[data-tipopt]', el).forEach((b) => b.setAttribute('aria-pressed', String(ed.tipOn && b.dataset.tipopt === sel)));
+                $('#tipPctWrap', el).classList.toggle('hidden', !(ed.tipOn && sel === 'custom'));
+                $('#tipFixedWrap', el).classList.toggle('hidden', !(ed.tipOn && sel === 'fixed'));
+                $('#tipCur', el).textContent = ed.currency;
+                $('#tipAfterWrap', el).classList.toggle('hidden', !(ed.tipOn && ed.tipKind === 'pct' && parts));
+                $('#tipHint', el).textContent = ed.tipOn ? (ed.tipKind === 'fixed' ? 'Fixed amount, shared in proportion to the bill' : (ed.tipAfterTax && parts ? 'Calculated on the total after tax' : 'Calculated on the amount before tax')) : 'Off';
+                // combined summary
+                const withTax = sub != null && parts ? sub + taxAmount(sub, parts) : sub;
+                const tip = tipMinor(sub, withTax);
+                const bits = [];
+                if (sub && (parts || tip)) {
+                    bits.push(`<span>${money(sub, ed.currency)}</span>`);
+                    if (parts) bits.push(`<span class="muted">+ ${money(taxAmount(sub, parts), ed.currency)} tax</span>`);
+                    if (tip) bits.push(`<span class="muted">+ ${money(tip, ed.currency)} tip</span>`);
+                    bits.push(`<strong>= ${money(withTax + tip, ed.currency)}</strong>`);
+                } else if (ed.taxOn && ed.taxRegion === 'custom' && !parts) bits.push('<span class="muted">Enter the tax rate</span>');
+                else if (tipActive() && sub && !tip) bits.push('<span class="muted">Enter the tip</span>');
+                $('#taxSum', el).innerHTML = bits.join('');
             };
 
             const preview = () => {
@@ -1587,7 +1703,7 @@ function openExpenseEditor(id = null, preset = {}) {
                     const sum = weights.reduce((a, b) => a + b, 0);
                     const want = Math.round((parseAmount(ed.amount) || 0) * 10 ** dg);
                     const left = want - sum;
-                    const pre = curParts() ? ' (before tax)' : '';
+                    const pre = preLabel();
                     res.msg = left === 0 ? `<span class="ok">${icon('check')}Adds up${pre}</span>` : `<span class="bad">${money(Math.abs(left), ed.currency)} ${left > 0 ? 'left to assign' : 'over the total'}${pre}</span>`;
                     res.ok = left === 0 && want > 0;
                 }
@@ -1626,7 +1742,7 @@ function openExpenseEditor(id = null, preset = {}) {
                 let left = '';
                 if (ed.mode === 'equal') left = n ? `${n} ${n === 1 ? 'person' : 'people'}${total ? ` · ${money(Math.floor(total / n), gcur)} each` : ''}` : '<span class="bad">Select at least one person</span>';
                 else if (ed.mode === 'shares') { const sum = d.members.filter((m) => ed.included.has(m.id)).reduce((a, m) => a + (parseAmount(ed.values[m.id] ?? '1') || 0), 0); left = `${sum} share${sum === 1 ? '' : 's'} total`; }
-                $('#splitFoot', el).innerHTML = `<span class="muted">${ed.mode === 'equal' || ed.mode === 'shares' ? left : (total ? `Total ${money(total, gcur)}${curParts() ? ' incl. tax' : ''}` : '')}</span><span>${ed.mode === 'percent' || ed.mode === 'amount' ? p.msg : ''}</span>`;
+                $('#splitFoot', el).innerHTML = `<span class="muted">${ed.mode === 'equal' || ed.mode === 'shares' ? left : (total ? `Total ${money(total, gcur)}${grossMinor() !== subtotalMinor() ? ' incl. tax/tip' : ''}` : '')}</span><span>${ed.mode === 'percent' || ed.mode === 'amount' ? p.msg : ''}</span>`;
                 $('#allNone', el).textContent = ed.included.size === d.members.length ? 'Select none' : 'Select all';
                 updateFx();
                 updateTax();
@@ -1720,6 +1836,19 @@ function openExpenseEditor(id = null, preset = {}) {
             $('#x-tax', el).addEventListener('change', (e) => { ed.taxOn = e.target.checked; updatePreview(); if (ed.taxOn && ed.taxRegion === 'custom' && !ed.taxCustom) $('#x-taxpct', el).focus(); });
             $('#x-taxreg', el).addEventListener('change', (e) => { ed.taxRegion = e.target.value; if (!ed.taxOn) { ed.taxOn = true; $('#x-tax', el).checked = true; } updatePreview(); if (ed.taxRegion === 'custom') $('#x-taxpct', el).focus(); });
             $('#x-taxpct', el).addEventListener('input', (e) => { ed.taxCustom = e.target.value; updatePreview(); });
+            $('#x-tip', el).addEventListener('change', (e) => { ed.tipOn = e.target.checked; updatePreview(); });
+            $('#x-tippct', el).addEventListener('input', (e) => { ed.tipPct = e.target.value; ed.tipCustomOpen = true; updatePreview(); });
+            $('#x-tipfixed', el).addEventListener('input', (e) => { ed.tipFixed = e.target.value; updatePreview(); });
+            $('#x-tipafter', el).addEventListener('change', (e) => { ed.tipAfterTax = e.target.checked; updatePreview(); });
+            $('#tipRow', el).addEventListener('click', (e) => {
+                const b = e.target.closest('[data-tipopt]'); if (!b) return;
+                const v = b.dataset.tipopt;
+                ed.tipOn = true; $('#x-tip', el).checked = true;
+                if (v === 'fixed') { ed.tipKind = 'fixed'; updatePreview(); return $('#x-tipfixed', el).focus(); }
+                ed.tipKind = 'pct';
+                if (v === 'custom') { ed.tipCustomOpen = true; updatePreview(); const i = $('#x-tippct', el); i.focus(); i.select(); return; }
+                ed.tipCustomOpen = false; ed.tipPct = v; $('#x-tippct', el).value = v; updatePreview();
+            });
             curSel.addEventListener('change', () => {
                 ed.currency = curSel.value;
                 if (ed.currency !== gcur && !ed.rate) { const last = localStorage.getItem(lastRateKey(ed.currency)); if (last) { ed.rate = last; rateIn.value = last; } }
@@ -1752,15 +1881,25 @@ function openExpenseEditor(id = null, preset = {}) {
                     if (ed.taxRegion === 'custom' && parseAmount(ed.taxCustom) > 30) return fail('Tax rate must be 30% or less', $('#x-taxpct', el));
                     body.tax = { region: ed.taxRegion, rate: ed.taxRegion === 'custom' ? parseAmount(ed.taxCustom) : undefined };
                 }
+                if (ed.kind !== 'transfer' && ed.tipOn) {
+                    if (ed.tipKind === 'fixed') {
+                        if (!(parseAmount(ed.tipFixed) > 0)) return fail('Enter the tip amount', $('#x-tipfixed', el));
+                        body.tip = { kind: 'fixed', value: parseAmount(ed.tipFixed) };
+                    } else {
+                        const pct = parseAmount(ed.tipPct);
+                        if (!(pct > 0) || pct > 100) return fail('Enter a tip between 0 and 100%', $('#x-tippct', el));
+                        body.tip = { kind: 'pct', value: pct, afterTax: !!(ed.tipAfterTax && curParts()) };
+                    }
+                }
                 if (ed.kind === 'transfer') {
-                    if (!ed.toId || ed.toId === ed.payerId) return fail('Choose who received the money');
+                    if (!ed.toId || ed.toId === ed.payerId) return fail('Select who received the payment');
                     Object.assign(body, { title: note || 'Payment', notes: '', category: 'transfer', splitMode: 'equal', splits: [{ memberId: ed.toId }] });
                 } else {
                     if (!ed.title.trim()) return fail('Add a short description', titleIn);
                     const inc = d.members.filter((m) => ed.included.has(m.id));
                     if (!inc.length) return fail('Select at least one person to split with');
                     const p = preview();
-                    if ((ed.mode === 'percent' || ed.mode === 'amount') && !p.ok) return fail(ed.mode === 'percent' ? 'Percentages must add up to 100%' : `The amounts must add up to ${money(Math.round(a * 10 ** digits(ed.currency)), ed.currency)}${curParts() ? ' before tax' : ''}`);
+                    if ((ed.mode === 'percent' || ed.mode === 'amount') && !p.ok) return fail(ed.mode === 'percent' ? 'Percentages must add up to 100%' : `The amounts must add up to ${money(Math.round(a * 10 ** digits(ed.currency)), ed.currency)}${preLabel()}`);
                     if (ed.mode === 'shares' && !p.ok) return fail('Give at least one person a share');
                     Object.assign(body, {
                         title: ed.title.trim(), notes: note, category: ed.category, splitMode: ed.mode,
@@ -1771,6 +1910,7 @@ function openExpenseEditor(id = null, preset = {}) {
                 if (ed.kind !== 'transfer') {
                     localStorage.setItem(`splitcount-tax-on-${d.group.id}`, ed.taxOn ? '1' : '0');
                     if (ed.taxOn) { localStorage.setItem('splitcount-tax-region', ed.taxRegion); if (ed.taxRegion === 'custom') localStorage.setItem('splitcount-tax-custom', ed.taxCustom); }
+                    if (ed.tipOn && ed.tipKind === 'pct') { localStorage.setItem('splitcount-tip-pct', String(parseAmount(ed.tipPct))); localStorage.setItem('splitcount-tip-after-tax', ed.tipAfterTax ? '1' : '0'); }
                 }
                 await withBusy($('.sheet-foot .btn-primary', el), async () => {
                     try {
@@ -1790,7 +1930,7 @@ function openExpenseEditor(id = null, preset = {}) {
 // ════════════════════════════════════════════════════════════
 ACTIONS['share'] = () => openShare();
 function inviteUrl() { return `${location.origin}/join/${S.data.group.inviteCode}`; }
-function inviteMessage() { const g = S.data.group; return `Join “${g.name}” on SplitCount so we can split expenses: ${inviteUrl()}`; }
+function inviteMessage() { const g = S.data.group; return `You are invited to join “${g.name}” on SplitCount to track shared expenses: ${inviteUrl()}`; }
 const canNativeShare = () => typeof navigator.share === 'function';
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
 
@@ -1810,7 +1950,7 @@ async function copyWithFeedback(btn, text, selectEl, okMsg) {
         if (selectEl.select) { selectEl.focus(); selectEl.select(); selectEl.setSelectionRange?.(0, text.length); }
         else { const r = document.createRange(); r.selectNodeContents(selectEl); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
     }
-    toast(isTouch() ? 'Tap and hold the link to copy it' : 'Press Ctrl+C (⌘C) to copy the selected link', { ic: 'info' });
+    toast(isTouch() ? 'Press and hold the link to copy it' : 'Press Ctrl+C (⌘C) to copy the selected link', { ic: 'info' });
     return false;
 }
 
@@ -1830,7 +1970,7 @@ function openShare(fresh = false) {
         <div class="share-art">
             <span class="g-emoji" style="--tint:${gTint(g.id)}">${esc(g.emoji)}</span>
             <h3>${esc(g.name)}</h3>
-            <p>Anyone with this link can create a free account and join. They'll pick their name from the list, so expenses you've already added carry over.</p>
+            <p>Anyone with this link can create an account and join. New members select their name from the list, so previously recorded expenses are linked to them.</p>
         </div>
         <label class="label" for="inviteUrl">Invite link</label>
         <div class="link-box">
@@ -1842,23 +1982,23 @@ function openShare(fresh = false) {
             ${native ? `<button type="button" class="btn ${isTouch() ? 'btn-primary' : 'btn-secondary'}" data-native>${icon('share')}Share invite</button>` : ''}
             <button type="button" class="btn btn-secondary" data-copy-msg>${icon('send')}Copy message</button>
         </div>
-        <ol class="steps"><li>Send the link to your group chat</li><li>Friends sign up or log in, then tap their name</li><li>Everyone sees the same expenses and balances, live</li></ol>
+        <ol class="steps"><li>Share the link with participants</li><li>Participants sign in and select their name</li><li>All members see the same expenses and balances in real time</li></ol>
         <div class="section-head" style="margin:24px 0 6px"><h2>People</h2><span class="muted" style="font-size:13px">${joined} of ${d.members.length} joined</span></div>
         ${d.members.map((m) => `<div class="member-edit">${av(m, 32)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}</span>${m.claimed ? `<span class="badge pos">${icon('check')}Joined</span>` : '<span class="badge warn">Not joined yet</span>'}</div>`).join('')}
         <form id="addMemberForm" class="input-group" style="margin-top:12px"><input class="input" id="newMember" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary">${icon('plus')}Add</button></form>
-        ${g.isOwner ? `<div class="danger-zone"><button type="button" class="btn btn-ghost btn-sm" data-reset>${icon('refresh')}Reset invite link</button><span class="muted" style="font-size:12.5px;align-self:center;flex:1;min-width:200px">The old link stops working. People already in the group stay.</span></div>` : ''}`,
+        ${g.isOwner ? `<div class="danger-zone"><button type="button" class="btn btn-ghost btn-sm" data-reset>${icon('refresh')}Reset invite link</button><span class="muted" style="font-size:12.5px;align-self:center;flex:1;min-width:200px">The current link will stop working. Existing members are not affected.</span></div>` : ''}`,
         foot: `<span class="spacer"></span><button type="button" class="btn btn-primary" data-close>Done</button>`,
         onMount(el, close) {
             const input = $('#inviteUrl', el);
             input.addEventListener('focus', () => input.select());
             input.addEventListener('click', () => input.select());
             $('[data-copy]', el).addEventListener('click', (e) => copyWithFeedback(e.currentTarget, inviteUrl(), input, 'Invite link copied'));
-            $('[data-copy-msg]', el).addEventListener('click', (e) => copyWithFeedback(e.currentTarget, inviteMessage(), input, 'Invite message copied. Paste it in your chat'));
+            $('[data-copy-msg]', el).addEventListener('click', (e) => copyWithFeedback(e.currentTarget, inviteMessage(), input, 'Invitation copied to clipboard'));
             const n = $('[data-native]', el);
             if (n) n.addEventListener('click', async (e) => {
                 const btn = e.currentTarget;
-                const ok = await nativeShare({ title: `Join ${g.name} on SplitCount`, text: `Join “${g.name}” on SplitCount so we can split expenses:`, url: inviteUrl() });
-                if (!ok) copyWithFeedback(btn, inviteUrl(), input, 'Sharing unavailable, so the link was copied instead');
+                const ok = await nativeShare({ title: `Join ${g.name} on SplitCount`, text: `You are invited to join “${g.name}” on SplitCount to track shared expenses.`, url: inviteUrl() });
+                if (!ok) copyWithFeedback(btn, inviteUrl(), input, 'Sharing is not available on this device. The link was copied instead.');
             });
             const r = $('[data-reset]', el);
             if (r) r.addEventListener('click', async () => {
@@ -1877,13 +2017,54 @@ function openShare(fresh = false) {
 ACTIONS['add-member'] = async () => {
     const name = await promptDialog({ title: 'Add someone', label: 'Name', confirm: 'Add', placeholder: 'e.g. Alex' });
     if (!name) return;
-    try { setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/members`, { name })); toast(`Added ${name}. Invite them with the link so they can join.`); } catch (e) { toastError(e); }
+    try { setData(await api('POST', `/api/groups/${encodeURIComponent(S.groupId)}/members`, { name })); toast(`${name} was added. Share the invite link so they can join.`); } catch (e) { toastError(e); }
 };
 
 // ════════════════════════════════════════════════════════════
 //  Group settings
 // ════════════════════════════════════════════════════════════
 ACTIONS['group-settings'] = () => openGroupSettings();
+ACTIONS['couples'] = () => openCouples();
+function openCouples() {
+    const d = S.data;
+    const pairs = []; const seen = new Set();
+    for (const m of d.members) if (m.partnerId && !seen.has(m.id)) { const p = d.members.find((x) => x.id === m.partnerId); if (p) { pairs.push([m, p]); seen.add(m.id); seen.add(p.id); } }
+    const free = d.members.filter((m) => !seen.has(m.id));
+    let pick = [];
+    openSheet({
+        title: 'Couples', cls: 'small',
+        body: `<p class="muted" style="margin:0 0 14px">Linked members settle as a single party: their balances are combined, so payments are made to and from the couple. Expenses are still split per person.</p>
+            ${pairs.length ? `<div class="couple-list">${pairs.map(([a, b]) => `<div class="member-edit">${unitAv([a.id, b.id].sort().join('+'), 34)}<span class="nm">${esc(a.name)} &amp; ${esc(b.name)}<small>${icon('heart')} Couple</small></span><button type="button" class="btn btn-secondary btn-sm" data-unpair="${esc(a.id)}">Remove</button></div>`).join('')}</div>` : ''}
+            ${free.length >= 2 ? `<div class="field" style="margin-top:14px"><label>Select two members</label><div class="chips" id="cpPick">${free.map((m) => `<button type="button" class="chip" data-cp="${esc(m.id)}" aria-pressed="false">${av(m, 22)}${esc(m.name)}</button>`).join('')}</div></div>` : (pairs.length ? '' : '<p class="muted">At least two members are required.</p>')}`,
+        foot: free.length >= 2 ? `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Done</button><button type="button" class="btn btn-primary" id="cpGo" disabled>${icon('heart')}Link as couple</button>` : '<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Done</button>',
+        onMount(el, close) {
+            const go = $('#cpGo', el);
+            el.addEventListener('click', async (e) => {
+                const c = e.target.closest('[data-cp]');
+                if (c) {
+                    const id = c.dataset.cp;
+                    pick = pick.includes(id) ? pick.filter((x) => x !== id) : [...pick, id].slice(-2);
+                    $$('[data-cp]', el).forEach((b) => b.setAttribute('aria-pressed', String(pick.includes(b.dataset.cp))));
+                    if (go) { go.disabled = pick.length !== 2; }
+                    return;
+                }
+                const u = e.target.closest('[data-unpair]');
+                if (u) {
+                    try { setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(u.dataset.unpair)}`, { partnerId: null })); close(); toast('Couple removed'); openCouples(); } catch (ex) { toastError(ex); }
+                }
+            });
+            if (go) go.addEventListener('click', async () => {
+                if (pick.length !== 2) return;
+                try {
+                    setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(pick[0])}`, { partnerId: pick[1] }));
+                    S.combine = true; localStorage.setItem('splitcount-combine-couples', '1');
+                    close(); toast(`${unitName(unitOf(pick[0]), { you: false })} are now linked as a couple`, { ic: 'heart' });
+                } catch (ex) { toastError(ex); }
+            });
+        },
+    });
+}
+
 function openGroupSettings() {
     const d = S.data; const g = d.group;
     let emoji = g.emoji;
@@ -1902,10 +2083,11 @@ function openGroupSettings() {
             ${hasExp ? '<span class="hint">Locked because the group has expenses. You can still add individual expenses in another currency.</span>' : ''}</div>
         </form>
         <div class="section-head" style="margin:22px 0 4px"><h2>People</h2><button type="button" class="btn btn-ghost btn-sm" data-share>${icon('link')}Invite link</button></div>
-        <div id="gsMembers">${d.members.map((m) => `<div class="member-edit">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.isOwner ? 'Owner' : m.claimed ? 'Joined' : 'Not joined yet'}${bal[m.id] ? ` · ${bal[m.id] > 0 ? 'is owed' : 'owes'} ${money(bal[m.id], g.currency, { abs: true })}` : ''}</small></span>
+        <div id="gsMembers">${d.members.map((m) => `<div class="member-edit">${av(m, 34)}<span class="nm">${esc(m.name)}${m.isMe ? ' <span class="badge primary">You</span>' : ''}<small>${m.partnerId && d.members.some((x) => x.id === m.partnerId) ? `${icon('heart')} with ${esc(d.members.find((x) => x.id === m.partnerId).name)} · ` : ''}${m.isOwner ? 'Owner' : m.claimed ? 'Joined' : 'Not joined yet'}${bal[m.id] ? ` · ${bal[m.id] > 0 ? 'is owed' : 'owes'} ${money(bal[m.id], g.currency, { abs: true })}` : ''}</small></span>
             <button type="button" class="icon-btn sm" data-rename="${esc(m.id)}" aria-label="Rename ${esc(m.name)}">${icon('edit')}</button>
             ${m.isMe ? '' : `<button type="button" class="icon-btn sm" data-remove="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">${icon('trash')}</button>`}</div>`).join('')}</div>
         <form id="gsAdd" class="input-group" style="margin-top:10px"><input class="input" id="gs-new" placeholder="Add someone by name" maxlength="40" autocomplete="off"><button type="submit" class="btn btn-secondary">${icon('plus')}Add</button></form>
+        ${d.members.length >= 2 ? `<button type="button" class="btn btn-secondary btn-block" data-couples style="margin-top:10px">${icon('heart')}${hasCouples() ? 'Manage couples' : 'Set up couples'}</button>` : ''}
         <div class="section-head" style="margin:24px 0 8px"><h2>Data</h2></div>
         <a class="btn btn-secondary" href="/api/groups/${esc(g.id)}/export.csv" download>${icon('download')}Export as CSV (spreadsheet)</a>
         <div class="danger-zone">
@@ -1939,15 +2121,16 @@ function openGroupSettings() {
             el.addEventListener('click', async (e) => {
                 let b;
                 if (e.target.closest('[data-share]')) { close(); return openShare(); }
+                if (e.target.closest('[data-couples]')) { close(); return openCouples(); }
                 if ((b = e.target.closest('[data-rename]'))) {
                     const m = d.members.find((x) => x.id === b.dataset.rename);
                     const name = await promptDialog({ title: `Rename ${m.name}`, label: 'Name', value: m.name });
                     if (!name || name === m.name) return;
-                    try { setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(m.id)}`, { name })); close(); openGroupSettings(); toast('Renamed'); } catch (ex) { toastError(ex); }
+                    try { setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(m.id)}`, { name })); close(); openGroupSettings(); toast('Name updated'); } catch (ex) { toastError(ex); }
                 }
                 if ((b = e.target.closest('[data-remove]'))) {
                     const m = d.members.find((x) => x.id === b.dataset.remove);
-                    const ok = await confirmDialog({ title: `Remove ${m.name}?`, message: m.claimed ? `${m.name} will lose access to this group.` : 'They can be added again later.', confirm: 'Remove', danger: true, ic: 'userMinus' });
+                    const ok = await confirmDialog({ title: `Remove ${m.name}?`, message: m.claimed ? `${m.name} will lose access to this group.` : 'They can be added again at any time.', confirm: 'Remove', danger: true, ic: 'userMinus' });
                     if (!ok) return;
                     try { setData(await api('DELETE', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(m.id)}`)); close(); openGroupSettings(); toast(`Removed ${m.name}`); } catch (ex) { toastError(ex); }
                 }
@@ -1979,7 +2162,7 @@ function openGroupSettings() {
     applyTheme();
     try { S.user = (await api('GET', '/api/me')).user; }
     catch (e) {
-        $('#app').innerHTML = `<main class="page page-narrow"><div class="card" style="margin-top:40px"><div class="empty">${illo('wifiOff', 'warn')}<h3>Can't connect</h3><p>${esc(e.message)}</p><button type="button" class="btn btn-primary" id="retry">Try again</button></div></div></main>`;
+        $('#app').innerHTML = `<main class="page page-narrow"><div class="card" style="margin-top:40px"><div class="empty">${illo('wifiOff', 'warn')}<h3>Connection unavailable</h3><p>${esc(e.message)}</p><button type="button" class="btn btn-primary" id="retry">Try again</button></div></div></main>`;
         $('#retry').addEventListener('click', () => location.reload());
         return;
     }

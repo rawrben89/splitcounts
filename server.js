@@ -98,6 +98,12 @@ CREATE INDEX IF NOT EXISTS activity_group ON activity(group_id, id);
   if (!cols.has('tax_region')) db.exec("ALTER TABLE expenses ADD COLUMN tax_region TEXT NOT NULL DEFAULT ''");
   if (!cols.has('tax_rate')) db.exec('ALTER TABLE expenses ADD COLUMN tax_rate REAL NOT NULL DEFAULT 0');
   if (!cols.has('subtotal')) db.exec('ALTER TABLE expenses ADD COLUMN subtotal INTEGER');
+  const mcols = new Set(db.prepare('PRAGMA table_info(members)').all().map((c) => c.name));
+  if (!mcols.has('partner_id')) db.exec('ALTER TABLE members ADD COLUMN partner_id TEXT');
+  if (!cols.has('tip_kind')) db.exec("ALTER TABLE expenses ADD COLUMN tip_kind TEXT NOT NULL DEFAULT ''");
+  if (!cols.has('tip_value')) db.exec('ALTER TABLE expenses ADD COLUMN tip_value REAL NOT NULL DEFAULT 0');
+  if (!cols.has('tip_after_tax')) db.exec('ALTER TABLE expenses ADD COLUMN tip_after_tax INTEGER NOT NULL DEFAULT 0');
+  if (!cols.has('tip_amount')) db.exec('ALTER TABLE expenses ADD COLUMN tip_amount INTEGER NOT NULL DEFAULT 0');
 }
 
 // Canadian sales tax by province/territory (2026). Components are rounded separately, like on a receipt.
@@ -172,7 +178,7 @@ const CATEGORIES = new Set(['food','groceries','drinks','transport','fuel','lodg
 // Largest-remainder allocation: split `total` minor units by `weights`, exactly.
 function allocate(total, weights) {
   const sum = weights.reduce((a, b) => a + b, 0);
-  if (sum <= 0) throw bad('Split must include someone');
+  if (sum <= 0) throw bad('Select at least one member to split with');
   const sign = total < 0 ? -1 : 1;
   const abs = Math.abs(total);
   const raw = weights.map((w) => (abs * w) / sum);
@@ -308,7 +314,9 @@ function expenseRow(e) {
     origAmount: e.orig_amount, origCurrency: e.orig_currency, rate: e.rate,
     payerId: e.payer_id, date: e.date, category: e.category, notes: e.notes,
     splitMode: e.split_mode, splitInput: JSON.parse(e.split_input), shares: JSON.parse(e.shares),
-    tax: e.tax_region ? { region: e.tax_region, rate: e.tax_rate, subtotal: e.subtotal, amount: e.orig_amount - e.subtotal } : null,
+    subtotal: e.subtotal,
+    tax: e.tax_region ? { region: e.tax_region, rate: e.tax_rate, subtotal: e.subtotal, amount: e.orig_amount - e.subtotal - (e.tip_amount || 0) } : null,
+    tip: e.tip_kind ? { kind: e.tip_kind, value: e.tip_value, afterTax: !!e.tip_after_tax, amount: e.tip_amount } : null,
     createdBy: e.created_by, createdAt: e.created_at, updatedBy: e.updated_by, updatedAt: e.updated_at,
   };
 }
@@ -326,7 +334,7 @@ function balancesFor(groupId) {
 
 function groupPayload(groupId, user) {
   const { group, me } = membership(groupId, user);
-  const members = db.prepare(`SELECT m.id, m.name, m.user_id, m.color, u.name AS user_name FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.group_id = ? ORDER BY m.created_at, m.rowid`).all(groupId);
+  const members = db.prepare(`SELECT m.id, m.name, m.user_id, m.color, m.partner_id, u.name AS user_name FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.group_id = ? ORDER BY m.created_at, m.rowid`).all(groupId);
   const expenses = db.prepare('SELECT * FROM expenses WHERE group_id = ? ORDER BY date DESC, created_at DESC').all(groupId);
   return {
     group: {
@@ -335,7 +343,7 @@ function groupPayload(groupId, user) {
       createdAt: group.created_at, updatedAt: group.updated_at,
     },
     meId: me.id,
-    members: members.map((m) => ({ id: m.id, name: m.name, color: m.color, claimed: !!m.user_id, isOwner: m.user_id && m.user_id === group.owner_id, isMe: m.user_id === user.id })),
+    members: members.map((m) => ({ id: m.id, name: m.name, color: m.color, partnerId: m.partner_id || null, claimed: !!m.user_id, isOwner: m.user_id && m.user_id === group.owner_id, isMe: m.user_id === user.id })),
     expenses: expenses.map(expenseRow),
   };
 }
@@ -379,6 +387,25 @@ function buildExpense(groupId, group, body) {
     taxRegion = t.region; taxRate = parts.reduce((a, b) => a + b, 0); subtotal = entered;
     origAmount = entered + taxOn(entered, parts);
   }
+  // Optional tip: a percentage (of the subtotal, or of the total after tax) or a fixed amount.
+  let tipKind = ''; let tipValue = 0; let tipAfterTax = 0; let tipAmount = 0;
+  const tp = body.tip;
+  if (tp && tp.kind && kind !== 'transfer') {
+    if (tp.kind === 'pct') {
+      const pct = Number(tp.value);
+      if (!Number.isFinite(pct) || pct <= 0 || pct > 100) throw bad('Enter a tip between 0 and 100%');
+      tipAfterTax = tp.afterTax && taxRegion ? 1 : 0;
+      tipAmount = Math.round(((tipAfterTax ? origAmount : entered) * pct) / 100);
+      tipValue = pct;
+    } else if (tp.kind === 'fixed') {
+      tipAmount = toMinor(tp.value, origCurrency, 'Tip');
+      if (tipAmount <= 0) throw bad('Enter a tip amount greater than zero');
+      if (tipAmount > entered * 10) throw bad('The tip amount exceeds the allowed limit');
+      tipValue = tipAmount;
+    } else throw bad('Unknown tip type');
+    tipKind = tp.kind; subtotal = entered;
+    origAmount += tipAmount;
+  }
   let rate = 1;
   if (origCurrency !== group.currency) {
     rate = Number(body.rate);
@@ -388,7 +415,7 @@ function buildExpense(groupId, group, body) {
   if (amount <= 0) throw bad('Converted amount is zero');
 
   const payerId = String(body.payerId || '');
-  if (!memberIds.has(payerId)) throw bad('Choose who paid');
+  if (!memberIds.has(payerId)) throw bad('Select who paid');
   const date = String(body.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) throw bad('Enter a valid date');
   const category = kind === 'transfer' ? 'transfer' : (CATEGORIES.has(body.category) ? body.category : 'other');
@@ -401,10 +428,10 @@ function buildExpense(groupId, group, body) {
   input = input.filter((s) => !seen.has(s.memberId) && seen.add(s.memberId));
   if (kind === 'transfer') {
     mode = 'equal';
-    if (input.length !== 1) throw bad('Choose who received the money');
+    if (input.length !== 1) throw bad('Select who received the payment');
     if (input[0].memberId === payerId) throw bad("Sender and recipient can't be the same person");
   }
-  if (!input.length) throw bad('Select at least one person to split with');
+  if (!input.length) throw bad('Select at least one member to split with');
 
   let weights; let stored;
   if (mode === 'equal') {
@@ -422,13 +449,13 @@ function buildExpense(groupId, group, body) {
     weights = input.map((s) => { const n = toMinor(s.value || 0, origCurrency, 'Split amount'); if (n < 0) throw bad('Split amounts cannot be negative'); return n; });
     const sum = weights.reduce((a, b) => a + b, 0);
     const target = subtotal ?? origAmount; // with tax, items are entered before tax and tax is shared proportionally
-    if (sum !== target) throw bad(`Split amounts add up to ${fmtMoney(sum, origCurrency)}, not ${fmtMoney(target, origCurrency)}${subtotal != null ? ' (before tax)' : ''}`);
+    if (sum !== target) throw bad(`Split amounts add up to ${fmtMoney(sum, origCurrency)}, not ${fmtMoney(target, origCurrency)}${subtotal != null ? ' (before tax and tip)' : ''}`);
     stored = input.map((s, i) => ({ m: s.memberId, v: weights[i] / 10 ** currencyDigits(origCurrency) }));
   }
   const alloc = allocate(amount, weights);
   const shares = input.map((s, i) => ({ m: s.memberId, c: alloc[i] })).filter((s) => s.c !== 0);
-  if (!shares.length) throw bad('Split must include someone');
-  return { kind, title, amount, origAmount, origCurrency, rate, payerId, date, category, notes, mode, stored, shares, taxRegion, taxRate, subtotal };
+  if (!shares.length) throw bad('Select at least one member to split with');
+  return { kind, title, amount, origAmount, origCurrency, rate, payerId, date, category, notes, mode, stored, shares, taxRegion, taxRate, subtotal, tipKind, tipValue, tipAfterTax, tipAmount };
 }
 
 function memberName(id) {
@@ -502,7 +529,7 @@ route('POST', '/api/auth/signup', async ({ req, res, body }) => {
   const password = String(body.password || '');
   if (password.length < 8) throw bad('Password must be at least 8 characters');
   if (password.length > 200) throw bad('Password is too long');
-  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email already exists. Try logging in.');
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email address already exists. Please log in.');
   const id = uid();
   db.prepare('INSERT INTO users (id, email, name, pass_hash, created_at) VALUES (?,?,?,?,?)').run(id, email, name, await hashPassword(password), now());
   createSession(req, res, id);
@@ -653,7 +680,7 @@ route('POST', '/api/groups/:id/members', ({ user, params, body }) => {
   const { me } = membership(params.id, user);
   const name = str(body.name, { max: 40, field: 'Name' });
   tx(() => {
-    if (db.prepare('SELECT COUNT(*) AS n FROM members WHERE group_id = ?').get(params.id).n >= 100) throw bad('A group can have at most 100 people');
+    if (db.prepare('SELECT COUNT(*) AS n FROM members WHERE group_id = ?').get(params.id).n >= 100) throw bad('A group can have at most 100 members');
     addMember(params.id, name);
     touch(params.id, user, me, 'member', `added ${name}`);
   });
@@ -664,7 +691,30 @@ route('POST', '/api/groups/:id/members', ({ user, params, body }) => {
 route('PATCH', '/api/groups/:id/members/:mid', ({ user, params, body }) => {
   const { me } = membership(params.id, user);
   const m = db.prepare('SELECT * FROM members WHERE id = ? AND group_id = ?').get(params.mid, params.id);
-  if (!m) throw new HttpError(404, 'Person not found');
+  if (!m) throw new HttpError(404, 'Member not found');
+  // Couples: pair two people so balances can be combined. partnerId null unpairs.
+  if ('partnerId' in body) {
+    const pid = body.partnerId;
+    if (pid == null || pid === '') {
+      if (m.partner_id) tx(() => {
+        const p = db.prepare('SELECT name FROM members WHERE id = ?').get(m.partner_id);
+        db.prepare('UPDATE members SET partner_id = NULL WHERE group_id = ? AND (id = ? OR id = ?)').run(params.id, m.id, m.partner_id);
+        touch(params.id, user, me, 'member', `unpaired ${m.name} and ${p ? p.name : 'their partner'}`);
+      });
+    } else {
+      const p = db.prepare('SELECT * FROM members WHERE id = ? AND group_id = ?').get(pid, params.id);
+      if (!p) throw bad('That member is not in this group');
+      if (p.id === m.id) throw bad('A member cannot be paired with themselves');
+      if (m.partner_id && m.partner_id !== p.id) throw bad(`${m.name} is already in a couple`);
+      if (p.partner_id && p.partner_id !== m.id) throw bad(`${p.name} is already in a couple`);
+      tx(() => {
+        db.prepare('UPDATE members SET partner_id = ? WHERE id = ?').run(p.id, m.id);
+        db.prepare('UPDATE members SET partner_id = ? WHERE id = ?').run(m.id, p.id);
+        touch(params.id, user, me, 'member', `paired ${m.name} and ${p.name} as a couple`);
+      });
+    }
+    if (body.name === undefined) { afterChange(params.id); return groupPayload(params.id, user); }
+  }
   const name = str(body.name, { max: 40, field: 'Name' });
   if (db.prepare('SELECT 1 FROM members WHERE group_id = ? AND name = ? COLLATE NOCASE AND id != ?').get(params.id, name, m.id)) throw bad(`"${name}" is already in this group`);
   tx(() => {
@@ -678,13 +728,14 @@ route('PATCH', '/api/groups/:id/members/:mid', ({ user, params, body }) => {
 route('DELETE', '/api/groups/:id/members/:mid', ({ user, params }) => {
   const { group, me } = membership(params.id, user);
   const m = db.prepare('SELECT * FROM members WHERE id = ? AND group_id = ?').get(params.mid, params.id);
-  if (!m) throw new HttpError(404, 'Person not found');
+  if (!m) throw new HttpError(404, 'Member not found');
   if (m.id === me.id) throw bad('Use “Leave group” to remove yourself');
-  if (m.user_id && group.owner_id !== user.id) throw new HttpError(403, 'Only the group owner can remove someone who has joined');
+  if (m.user_id && group.owner_id !== user.id) throw new HttpError(403, 'Only the group owner can remove a member who has joined');
   const used = db.prepare(`SELECT COUNT(*) AS n FROM expenses WHERE group_id = ? AND (payer_id = ? OR shares LIKE ? OR split_input LIKE ?)`)
     .get(params.id, m.id, `%"${m.id}"%`, `%"${m.id}"%`).n;
   if (used) throw bad(`${m.name} is part of ${used} expense${used === 1 ? '' : 's'}. Remove them from those first.`);
   tx(() => {
+    db.prepare('UPDATE members SET partner_id = NULL WHERE partner_id = ?').run(m.id);
     db.prepare('DELETE FROM members WHERE id = ?').run(m.id);
     touch(params.id, user, me, 'member', `removed ${m.name}`);
   });
@@ -699,10 +750,10 @@ route('POST', '/api/groups/:id/expenses', ({ user, params, body }) => {
   const t = now();
   tx(() => {
     if (db.prepare('SELECT COUNT(*) AS n FROM expenses WHERE group_id = ?').get(params.id).n >= 10000) throw bad('This group has reached the maximum number of entries');
-    db.prepare(`INSERT INTO expenses (id, group_id, kind, title, amount, orig_amount, orig_currency, rate, payer_id, date, category, notes, split_mode, split_input, shares, created_by, created_at, updated_by, updated_at, tax_region, tax_rate, subtotal)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    db.prepare(`INSERT INTO expenses (id, group_id, kind, title, amount, orig_amount, orig_currency, rate, payer_id, date, category, notes, split_mode, split_input, shares, created_by, created_at, updated_by, updated_at, tax_region, tax_rate, subtotal, tip_kind, tip_value, tip_after_tax, tip_amount)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       uid(), params.id, x.kind, x.title, x.amount, x.origAmount, x.origCurrency, x.rate, x.payerId, x.date, x.category, x.notes,
-      x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, t, me.name, t, x.taxRegion, x.taxRate, x.subtotal);
+      x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, t, me.name, t, x.taxRegion, x.taxRate, x.subtotal, x.tipKind, x.tipValue, x.tipAfterTax, x.tipAmount);
     touch(params.id, user, me, x.kind, x.kind === 'transfer' ? `recorded a payment: ${describeExpense(x, group.currency)}` : `added ${describeExpense(x, group.currency)}`);
   });
   afterChange(params.id);
@@ -715,9 +766,9 @@ route('PUT', '/api/groups/:id/expenses/:eid', ({ user, params, body }) => {
   if (!old) throw new HttpError(404, 'This entry was deleted by someone else');
   const x = buildExpense(params.id, group, body);
   tx(() => {
-    db.prepare(`UPDATE expenses SET kind=?, title=?, amount=?, orig_amount=?, orig_currency=?, rate=?, payer_id=?, date=?, category=?, notes=?, split_mode=?, split_input=?, shares=?, updated_by=?, updated_at=?, tax_region=?, tax_rate=?, subtotal=? WHERE id = ?`).run(
+    db.prepare(`UPDATE expenses SET kind=?, title=?, amount=?, orig_amount=?, orig_currency=?, rate=?, payer_id=?, date=?, category=?, notes=?, split_mode=?, split_input=?, shares=?, updated_by=?, updated_at=?, tax_region=?, tax_rate=?, subtotal=?, tip_kind=?, tip_value=?, tip_after_tax=?, tip_amount=? WHERE id = ?`).run(
       x.kind, x.title, x.amount, x.origAmount, x.origCurrency, x.rate, x.payerId, x.date, x.category, x.notes,
-      x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, now(), x.taxRegion, x.taxRate, x.subtotal, old.id);
+      x.mode, JSON.stringify(x.stored), JSON.stringify(x.shares), me.name, now(), x.taxRegion, x.taxRate, x.subtotal, x.tipKind, x.tipValue, x.tipAfterTax, x.tipAmount, old.id);
     touch(params.id, user, me, 'edit', `edited ${describeExpense(x, group.currency)}`);
   });
   afterChange(params.id);
@@ -727,7 +778,7 @@ route('PUT', '/api/groups/:id/expenses/:eid', ({ user, params, body }) => {
 route('DELETE', '/api/groups/:id/expenses/:eid', ({ user, params }) => {
   const { group, me } = membership(params.id, user);
   const old = db.prepare('SELECT * FROM expenses WHERE id = ? AND group_id = ?').get(params.eid, params.id);
-  if (!old) throw new HttpError(404, 'Already deleted');
+  if (!old) throw new HttpError(404, 'This entry has already been deleted');
   const x = expenseRow(old);
   tx(() => {
     db.prepare('DELETE FROM expenses WHERE id = ?').run(old.id);
@@ -750,11 +801,12 @@ route('GET', '/api/groups/:id/export.csv', ({ user, params, res }) => {
   const d = currencyDigits(data.group.currency);
   const money = (c) => (c / 10 ** d).toFixed(d);
   const q = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; };
-  const header = ['Date', 'Type', 'Title', 'Category', `Amount (${data.group.currency})`, 'Original amount', 'Original currency', 'Tax included', 'Tax region', 'Paid by', ...data.members.map((m) => `${m.name} share`), 'Notes'];
+  const header = ['Date', 'Type', 'Title', 'Category', `Amount (${data.group.currency})`, 'Original amount', 'Original currency', 'Tax included', 'Tax region', 'Tip included', 'Paid by', ...data.members.map((m) => `${m.name} share`), 'Notes'];
   const rows = [...data.expenses].reverse().map((e) => {
     const shares = Object.fromEntries(e.shares.map((s) => [s.m, s.c]));
     return [e.date, e.kind, e.title, e.category, money(e.amount), (e.origAmount / 10 ** currencyDigits(e.origCurrency)).toFixed(currencyDigits(e.origCurrency)), e.origCurrency,
-      e.tax ? (e.tax.amount / 10 ** currencyDigits(e.origCurrency)).toFixed(currencyDigits(e.origCurrency)) : '', e.tax ? e.tax.region : '', names[e.payerId] || '',
+      e.tax ? (e.tax.amount / 10 ** currencyDigits(e.origCurrency)).toFixed(currencyDigits(e.origCurrency)) : '', e.tax ? e.tax.region : '',
+      e.tip ? (e.tip.amount / 10 ** currencyDigits(e.origCurrency)).toFixed(currencyDigits(e.origCurrency)) : '', names[e.payerId] || '',
       ...data.members.map((m) => (shares[m.id] ? money(shares[m.id]) : '')), e.notes];
   });
   const csv = '﻿' + [header, ...rows].map((r) => r.map(q).join(',')).join('\r\n');
@@ -776,7 +828,7 @@ route('GET', '/api/groups/:id/events', ({ user, params, req, res }) => {
 // invites
 route('GET', '/api/invite/:code', ({ user, params }) => {
   const g = db.prepare('SELECT * FROM groups WHERE invite_code = ?').get(params.code);
-  if (!g) throw new HttpError(404, 'This invite link is invalid or has been reset. Ask for a new link.');
+  if (!g) throw new HttpError(404, 'This invitation link is invalid or has been reset. Please request a new link.');
   const count = db.prepare('SELECT COUNT(*) AS n FROM members WHERE group_id = ?').get(g.id).n;
   const base = { group: { name: g.name, emoji: g.emoji, memberCount: count } };
   if (!user) return base;
@@ -787,14 +839,14 @@ route('GET', '/api/invite/:code', ({ user, params }) => {
 
 route('POST', '/api/invite/:code/join', ({ user, params, body }) => {
   const g = db.prepare('SELECT * FROM groups WHERE invite_code = ?').get(params.code);
-  if (!g) throw new HttpError(404, 'This invite link is invalid or has been reset. Ask for a new link.');
+  if (!g) throw new HttpError(404, 'This invitation link is invalid or has been reset. Please request a new link.');
   if (db.prepare('SELECT 1 FROM members WHERE group_id = ? AND user_id = ?').get(g.id, user.id)) return { id: g.id };
   tx(() => {
     let name;
     if (body.memberId) {
       const m = db.prepare('SELECT * FROM members WHERE id = ? AND group_id = ?').get(String(body.memberId), g.id);
-      if (!m) throw bad('That person is no longer in the group');
-      if (m.user_id) throw new HttpError(409, `${m.name} has already been claimed by someone else`);
+      if (!m) throw bad('That member is no longer in the group');
+      if (m.user_id) throw new HttpError(409, `${m.name} is already linked to another account`);
       db.prepare('UPDATE members SET user_id = ? WHERE id = ?').run(user.id, m.id);
       name = m.name;
     } else {
@@ -836,7 +888,7 @@ function serveInvitePage(req, res, code) {
     const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     if (g) {
       const title = `Join “${g.name}” on SplitCount`;
-      const desc = `You're invited to split expenses with ${g.n} ${g.n === 1 ? 'person' : 'people'} in ${g.emoji} ${g.name}. Create a free account to join.`;
+      const desc = `You have been invited to join ${g.name} on SplitCount (${g.n} ${g.n === 1 ? 'member' : 'members'}). Create an account or log in to join.`;
       html = html
         .replace('<title>SplitCount</title>', `<title>${attr(title)}</title>`)
         .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(title)}`)
@@ -856,7 +908,7 @@ function serveStatic(req, res, pathname) {
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end(); }
   fs.stat(file, (err, st) => {
-    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('The requested resource was not found'); }
     const etag = `"${st.size.toString(36)}-${st.mtimeMs.toString(36)}"`;
     const headers = { ...SECURITY_HEADERS, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ETag: etag, 'Cache-Control': 'no-cache' };
     if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
@@ -889,13 +941,13 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   try {
     const r = routes.find((x) => x.method === req.method && x.re.test(pathname));
-    if (!r) throw new HttpError(404, 'Not found');
+    if (!r) throw new HttpError(404, 'The requested resource was not found');
     // CSRF guard: state-changing requests must carry a custom header (not settable cross-site without CORS).
     if (req.method !== 'GET' && req.headers['x-splitcount'] !== '1') throw new HttpError(403, 'Missing request header');
     const m = pathname.match(r.re);
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
     const user = currentUser(req);
-    if (r.auth && !user) throw new HttpError(401, 'Please log in');
+    if (r.auth && !user) throw new HttpError(401, 'Please log in to continue');
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.handler({ req, res, url, params, user, body });
     if (out !== undefined && !res.headersSent) {

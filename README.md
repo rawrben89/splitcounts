@@ -14,6 +14,8 @@ Split shared expenses with friends: accounts, invite links, live shared groups.
 - Expenses, income and payments. Splits can be equal, exact amounts, percentages or shares, with exact rounding to the cent.
 - An expense can use another currency with an exchange rate. The group currency locks once expenses exist.
 - Optional Canadian sales tax per expense (QC GST+QST, ON HST, BC/MB/SK GST+PST, Atlantic HST, GST-only regions, or a custom rate). Each part is rounded like on a receipt.
+- Optional tip per expense: preset or custom percentage (before or after tax) or a fixed amount, shared in proportion.
+- Couples: link two members so their balances are combined and they settle up as one party.
 - Balances, with simplified debts or pairwise debts. One-tap "Mark as paid" and "Remind".
 - Stats (by category, by month, paid vs. share), an activity feed, and undo after a delete.
 - Live updates via Server-Sent Events. CSV export.

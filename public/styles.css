@@ -1021,6 +1021,21 @@ svg.i { width: 18px; height: 18px; flex-shrink: 0; }
 .share-actions { display: flex; gap: 8px; margin-bottom: 4px; }
 .share-actions .btn { flex: 1; }
 
+/* Couples */
+.av-couple { position: relative; display: inline-block; width: var(--s); height: var(--s); flex: none; }
+.av-couple > .av { position: absolute; box-shadow: 0 0 0 2px var(--surface); }
+.av-couple > .av:first-child { z-index: 1; }
+.av-couple > .av:first-child { left: 0; top: 0; }
+.av-couple > .av:last-child { right: 0; bottom: 0; }
+.couple-tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 11.5px; font-weight: 700; color: #E11D48; vertical-align: middle; }
+.couple-tag svg, .member-edit small svg { width: 12px; height: 12px; color: #E11D48; vertical-align: -1px; }
+.bal-row.couple .bal-who .nm { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; min-width: 0; }
+.bal-row.couple .nm-main { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.bal-row.couple .couple-tag { margin: 2px 0 0; }
+.couple-list .member-edit { padding: 8px 0; }
+#cpPick .chip { gap: 6px; padding-left: 4px; }
+.btn-block { width: 100%; justify-content: center; }
+
 /* Sales tax row in the expense editor */
 .tax-row {
     display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 12px;
@@ -1039,14 +1054,20 @@ svg.i { width: 18px; height: 18px; flex-shrink: 0; }
 .tax-row:not(.on) .tax-controls { opacity: .55; }
 .tax-custom { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--muted); }
 .tax-custom .input { width: 76px; height: 38px; text-align: right; font-weight: 700; }
-.tax-sum { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; font-size: 13.5px; }
-.tax-sum:empty { display: none; }
-.tax-sum strong { font-weight: 800; color: var(--ink); }
+.gross-sum { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; font-size: 14px; margin: -6px 2px 16px; }
+.gross-sum:empty { display: none; }
+.gross-sum strong { font-weight: 800; color: var(--ink); }
+.tip-controls { flex-wrap: wrap; grid-column: 1 / -1; }
+.tip-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tip-chips .chip { height: 34px; padding: 0 12px; }
+.tip-after { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.tip-after .check, .tip-after .check input { width: 20px; height: 20px; }
+.tip-after .check input { border-radius: 6px; }
 @media (max-width: 720px) {
     .tax-row { grid-template-columns: auto 1fr; }
     .tax-controls { grid-column: 1 / -1; }
     .tax-sel { flex: 1; max-width: none; }
-    .tax-sum { justify-content: flex-start; }
+    .gross-sum { justify-content: flex-start; }
 }
 
 /* ════════════════════════════════════════════════════════════
@@ -1155,3 +1176,7 @@ svg.i { width: 18px; height: 18px; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Couple rows need more room for two names; keep every row aligned */
+.bal-list.has-couples .bal-row { grid-template-columns: minmax(0, 1.3fr) 1.7fr; }
+@media (max-width: 720px) { .bal-list.has-couples .bal-row { grid-template-columns: minmax(0, 1.4fr) 1.2fr; } }
