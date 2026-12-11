@@ -5,6 +5,7 @@ Split shared expenses with friends: accounts, invite links, live shared groups.
 - **Server:** `server.js`, Node 22 with zero dependencies (`node:http`, `node:sqlite`, scrypt password hashing). Data is stored in `/data/splitcount.db`.
 - **Client:** `public/`, a vanilla-JS single-page app with no build step. A strict CSP is in place (no inline scripts).
 - **`index.html` (repo root):** the GitHub Pages hand-off. It forwards visitors of the old static app to `https://splitcount.rawrben.ca/`. It also passes along any groups saved in their browser, so they can import them after logging in.
+- **Admin user management** at `/admin` for the emails listed in `ADMIN_EMAILS` (in `.env`): search, add users with a temporary password, rename, reset passwords, sign out devices, disable or delete accounts.
 
 ## Features
 

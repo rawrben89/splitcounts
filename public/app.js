@@ -79,6 +79,10 @@ const taxLabel = (tax) => tax.region === 'custom' ? `Tax ${pctStr(tax.rate)}` : 
 const GROUP_EMOJI = ['✈️', '🏖️', '🏔️', '🏕️', '🏠', '🍕', '🍻', '🎉', '🚗', '⛷️', '🎮', '🎓', '💼', '❤️', '👨‍👩‍👧', '🛒', '🎁', '⚽', '🎵', '🌴', '🗽', '🍜', '🐶', '📦'];
 
 const I = {
+    shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l3 3M14.5 8.5l2 2"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+    userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
     calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
     percent: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
     coins: '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3"/>',
@@ -506,6 +510,7 @@ function route() {
         return navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
     }
     if ((m = p.match(/^\/g\/([\w-]+)(?:\/(expenses|balances|stats|activity))?$/))) return viewGroup(m[1], m[2] || 'expenses');
+    if (p === '/admin') { stopLive(); return S.user.isAdmin ? viewAdmin() : navigate('/', { replace: true }); }
     stopLive();
     return viewHome();
 }
@@ -573,6 +578,7 @@ function openMeMenu(btn) {
         <div class="menu-head"><strong>${esc(S.user.name)}</strong><span>${esc(S.user.email)}</span></div>
         <a class="menu-item" href="/">${icon('users')} Your groups</a>
         <button type="button" class="menu-item" data-m="account">${icon('user')} Account settings</button>
+        ${S.user.isAdmin ? `<a class="menu-item" href="/admin">${icon('shield')} Manage users</a>` : ''}
         <div class="menu-sep"></div>
         <div class="eyebrow" style="padding:4px 12px 0">Appearance</div>
         <div class="menu-theme">${['system', 'light', 'dark'].map((t) => `<button type="button" data-theme-set="${t}" aria-pressed="${pref === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
@@ -722,6 +728,137 @@ function openAccount() {
                         close(); route();
                     } catch (ex) { err.textContent = ex.message; }
                 });
+            });
+        },
+    });
+}
+
+// ════════════════════════════════════════════════════════════
+//  Admin: user management
+// ════════════════════════════════════════════════════════════
+const AD = { q: '', users: [], stats: null, filter: 'all' };
+async function viewAdmin() {
+    document.title = 'Manage users · SplitCount';
+    document.body.classList.add('no-tabbar');
+    S.data = null; S.groupId = null;
+    $('#app').innerHTML = topbar({ left: `<a class="icon-btn" href="/" aria-label="Back to your groups">${icon('back')}</a><div class="topbar-group" style="cursor:default"><span class="g-emoji adm-emoji">${icon('shield')}</span><span style="min-width:0"><h1>Manage users</h1><div class="sub">Administrator</div></span></div>` })
+        + `<main class="page no-tabbar fade-in adm">
+            <div class="adm-stats" id="admStats">${'<div class="card adm-stat sk"></div>'.repeat(4)}</div>
+            <div class="adm-toolbar">
+                <label class="adm-search">${icon('search')}<input id="admQ" type="search" placeholder="Search by name or email" value="${esc(AD.q)}" autocomplete="off" aria-label="Search users"></label>
+                <div class="segmented adm-filter" role="group" aria-label="Filter">
+                    ${[['all', 'All'], ['active', 'Active'], ['disabled', 'Disabled']].map(([k, l]) => `<button type="button" data-af="${k}" aria-pressed="${AD.filter === k}">${l}</button>`).join('')}
+                </div>
+                <button type="button" class="btn btn-primary" id="admAdd">${icon('userPlus')}<span>Add user</span></button>
+            </div>
+            <div class="card adm-list" id="admList"><div class="adm-empty">Loading…</div></div>
+        </main>`;
+    const load = debounce(async () => {
+        try {
+            const r = await api('GET', `/api/admin/users${AD.q ? `?q=${encodeURIComponent(AD.q)}` : ''}`);
+            AD.users = r.users; AD.stats = r.stats; renderAdmin();
+        } catch (e) { toastError(e); }
+    }, 200);
+    $('#admQ').addEventListener('input', (e) => { AD.q = e.target.value.trim(); load(); });
+    $('.adm-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-af]'); if (!b) return; AD.filter = b.dataset.af; $$('[data-af]').forEach((x) => x.setAttribute('aria-pressed', x === b)); renderAdmin(); });
+    $('#admAdd').addEventListener('click', () => openAdminAdd(load));
+    $('#admList').addEventListener('click', (e) => { const r = e.target.closest('[data-uid]'); if (r) openAdminUser(r.dataset.uid, load); });
+    load();
+}
+function renderAdmin() {
+    const st = AD.stats;
+    if (!$('#admStats')) return;
+    if (st) $('#admStats').innerHTML = [['users', 'Users', st.users], ['clock', 'Active this week', st.active], ['list', 'Groups', st.groups], ['receipt', 'Expenses', st.expenses]]
+        .map(([ic, l, v]) => `<div class="card adm-stat"><span class="adm-stat-ic">${icon(ic)}</span><div><div class="adm-stat-v num">${v.toLocaleString()}</div><div class="adm-stat-l">${l}</div></div></div>`).join('');
+    const week = Date.now() - 7 * 864e5;
+    const list = AD.users.filter((u) => AD.filter === 'all' || (AD.filter === 'disabled' ? u.disabled : !u.disabled && u.lastSeen > week));
+    $('#admList').innerHTML = list.length ? list.map((u) => `<button type="button" class="adm-row" data-uid="${esc(u.id)}">
+            ${av({ name: u.name, color: 0 }, 40)}
+            <span class="adm-main"><span class="adm-name">${esc(u.name)}${u.isAdmin ? ' <span class="badge primary">Admin</span>' : ''}${u.disabled ? ' <span class="badge neg">Disabled</span>' : ''}${u.id === S.user.id ? ' <span class="badge">You</span>' : ''}</span>
+                <span class="adm-email">${esc(u.email)}</span></span>
+            <span class="adm-meta"><span>${u.groups} group${u.groups === 1 ? '' : 's'}</span><span class="muted">${u.lastSeen ? `Active · ${esc(ago(u.lastSeen))}` : 'Never active'}</span></span>
+            <span class="adm-chev">${icon('right')}</span>
+        </button>`).join('') : `<div class="adm-empty">${AD.q ? 'No users match your search.' : 'No users in this view.'}</div>`;
+}
+function showTempPassword(u, password, title) {
+    openSheet({
+        title, cls: 'small',
+        body: `<p class="muted" style="margin:0 0 12px">Share this temporary password with <strong>${esc(u.name)}</strong> (${esc(u.email)}) through a private channel. They can change it in Account settings after logging in. It will not be shown again.</p>
+            <div class="link-box"><input class="lb-input num" id="tmpPw" readonly value="${esc(password)}" aria-label="Temporary password"></div>`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Done</button><button type="button" class="btn btn-primary" id="cpPw">${icon('copy')}Copy password</button>`,
+        onMount(el) { const i = $('#tmpPw', el); $('#cpPw', el).addEventListener('click', (e) => copyWithFeedback(e.currentTarget, password, i, 'Password copied')); setTimeout(() => i.select(), 60); },
+    });
+}
+function openAdminAdd(reload) {
+    openSheet({
+        title: 'Add user', cls: 'small',
+        body: `<form id="auf"><div class="form-error" id="aufErr"></div>
+            <div class="field"><label for="au-name">Name</label><input class="input" id="au-name" maxlength="40" autocomplete="off"></div>
+            <div class="field"><label for="au-email">Email</label><input class="input" id="au-email" type="email" maxlength="200" autocomplete="off"></div>
+            <p class="muted" style="margin:0;font-size:13.5px">A temporary password will be created for them to log in with.</p></form>`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="submit" form="auf" class="btn btn-primary">Create user</button>`,
+        onMount(el, close) {
+            setTimeout(() => $('#au-name', el).focus(), 60);
+            $('#auf', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await withBusy($('.sheet-foot .btn-primary', el), async () => {
+                    try {
+                        const r = await api('POST', '/api/admin/users', { name: $('#au-name', el).value.trim(), email: $('#au-email', el).value.trim() });
+                        close(); reload(); showTempPassword(r.user, r.password, 'User created');
+                    } catch (ex) { $('#aufErr', el).textContent = ex.message; }
+                });
+            });
+        },
+    });
+}
+function openAdminUser(uid, reload) {
+    const u = AD.users.find((x) => x.id === uid); if (!u) return;
+    const self = u.id === S.user.id;
+    const date = (ts) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    openSheet({
+        title: 'User details', cls: 'small',
+        body: `<div class="adm-head">${av({ name: u.name, color: 0 }, 56)}<div><h3>${esc(u.name)}</h3><p>${esc(u.email)}</p>
+                <div class="adm-badges">${u.isAdmin ? '<span class="badge primary">Admin</span>' : ''}${u.disabled ? '<span class="badge neg">Disabled</span>' : '<span class="badge pos">Active</span>'}</div></div></div>
+            <dl class="kv"><dt>Joined</dt><dd>${esc(date(u.createdAt))}</dd><dt>Last active</dt><dd>${u.lastSeen ? esc(ago(u.lastSeen)) : 'Never'}</dd>
+                <dt>Groups</dt><dd>${u.groups}${u.owned ? ` (owner of ${u.owned})` : ''}</dd><dt>Signed-in devices</dt><dd>${u.sessions}</dd></dl>
+            <form id="aef" class="adm-edit"><div class="form-error" id="aefErr"></div>
+                <div class="field"><label for="ae-name">Name</label><input class="input" id="ae-name" maxlength="40" value="${esc(u.name)}"></div>
+                <div class="field"><label for="ae-email">Email</label><input class="input" id="ae-email" type="email" maxlength="200" value="${esc(u.email)}"></div>
+                <button type="submit" class="btn btn-secondary btn-block">Save changes</button></form>
+            ${self ? '<p class="muted" style="font-size:13.5px;margin-top:14px">This is your account. Use Account settings to change your password.</p>' : `
+            <div class="adm-actions">
+                <button type="button" class="adm-act" data-aa="reset">${icon('key')}<span><strong>Reset password</strong><small>Create a temporary password and sign them out</small></span></button>
+                <button type="button" class="adm-act" data-aa="signout" ${u.sessions ? '' : 'disabled'}>${icon('logout')}<span><strong>Sign out of all devices</strong><small>${u.sessions ? `${u.sessions} active session${u.sessions === 1 ? '' : 's'}` : 'No active sessions'}</small></span></button>
+                ${u.isAdmin ? '' : `<button type="button" class="adm-act" data-aa="toggle">${icon(u.disabled ? 'check' : 'ban')}<span><strong>${u.disabled ? 'Enable account' : 'Disable account'}</strong><small>${u.disabled ? 'Allow them to log in again' : 'Block login and sign them out'}</small></span></button>
+                <button type="button" class="adm-act danger" data-aa="delete">${icon('trash')}<span><strong>Delete account</strong><small>Their names and expenses stay in shared groups</small></span></button>`}
+            </div>`}`,
+        foot: `<span class="spacer"></span><button type="button" class="btn btn-secondary" data-close>Close</button>`,
+        onMount(el, close) {
+            const base = `/api/admin/users/${encodeURIComponent(u.id)}`;
+            $('#aef', el).addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const body = {}; const n = $('#ae-name', el).value.trim(); const em = $('#ae-email', el).value.trim();
+                if (n !== u.name) body.name = n; if (em.toLowerCase() !== u.email.toLowerCase()) body.email = em;
+                if (!Object.keys(body).length) return;
+                try { await api('PATCH', base, body); close(); toast('User updated'); reload(); } catch (ex) { $('#aefErr', el).textContent = ex.message; }
+            });
+            el.addEventListener('click', async (e) => {
+                const b = e.target.closest('[data-aa]'); if (!b) return;
+                const a = b.dataset.aa;
+                try {
+                    if (a === 'reset') {
+                        if (!await confirmDialog({ title: `Reset ${u.name}'s password?`, message: 'They will be signed out of all devices and need the temporary password to log in.', confirm: 'Reset password', ic: 'key' })) return;
+                        const r = await api('POST', `${base}/reset-password`); close(); reload(); showTempPassword(r.user, r.password, 'Password reset');
+                    } else if (a === 'signout') {
+                        await api('POST', `${base}/sign-out`); close(); toast(`${u.name} was signed out of all devices`); reload();
+                    } else if (a === 'toggle') {
+                        if (!u.disabled && !await confirmDialog({ title: `Disable ${u.name}'s account?`, message: 'They will be signed out and unable to log in until the account is enabled again. Their data is kept.', confirm: 'Disable account', danger: true, ic: 'ban' })) return;
+                        await api('PATCH', base, { disabled: !u.disabled }); close(); toast(u.disabled ? 'Account enabled' : 'Account disabled'); reload();
+                    } else if (a === 'delete') {
+                        if (!await confirmDialog({ title: `Delete ${u.name}'s account?`, message: 'This permanently deletes the account. Their names and expenses remain in shared groups as unclaimed members. Groups where they are the only member are deleted. This cannot be undone.', confirm: 'Delete account', danger: true, ic: 'trash' })) return;
+                        await api('DELETE', base); close(); toast('Account deleted'); reload();
+                    }
+                } catch (ex) { toastError(ex); }
             });
         },
     });

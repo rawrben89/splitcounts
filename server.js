@@ -100,6 +100,9 @@ CREATE INDEX IF NOT EXISTS activity_group ON activity(group_id, id);
   if (!cols.has('tax_region')) db.exec("ALTER TABLE expenses ADD COLUMN tax_region TEXT NOT NULL DEFAULT ''");
   if (!cols.has('tax_rate')) db.exec('ALTER TABLE expenses ADD COLUMN tax_rate REAL NOT NULL DEFAULT 0');
   if (!cols.has('subtotal')) db.exec('ALTER TABLE expenses ADD COLUMN subtotal INTEGER');
+  const ucols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!ucols.has('disabled')) db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+  if (!ucols.has('last_seen')) db.exec('ALTER TABLE users ADD COLUMN last_seen INTEGER');
   const mcols = new Set(db.prepare('PRAGMA table_info(members)').all().map((c) => c.name));
   if (!mcols.has('partner_id')) db.exec('ALTER TABLE members ADD COLUMN partner_id TEXT');
   if (!cols.has('receipt')) db.exec("ALTER TABLE expenses ADD COLUMN receipt TEXT NOT NULL DEFAULT ''");
@@ -296,12 +299,18 @@ function createSession(req, res, userId) {
     .run(sha256(token), userId, t, t + SESSION_DAYS * 864e5);
   setSessionCookie(req, res, token, SESSION_DAYS * 86400);
 }
+// Admins are configured by email (ADMIN_EMAILS, comma-separated) so no address lives in the code.
+const ADMIN_EMAILS = new Set(String(process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean));
+const isAdminEmail = (email) => ADMIN_EMAILS.has(String(email || '').toLowerCase());
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, isAdmin: isAdminEmail(u.email) });
+
 function currentUser(req) {
   const token = parseCookies(req)[COOKIE];
   if (!token) return null;
-  const row = db.prepare(`SELECT u.id, u.email, u.name, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).get(sha256(token));
-  if (!row || row.expires_at < now()) return null;
-  return { id: row.id, email: row.email, name: row.name, tokenHash: sha256(token) };
+  const row = db.prepare(`SELECT u.id, u.email, u.name, u.disabled, u.last_seen, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).get(sha256(token));
+  if (!row || row.expires_at < now() || row.disabled) return null;
+  if (!row.last_seen || now() - row.last_seen > 5 * 60e3) db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(now(), row.id);
+  return { id: row.id, email: row.email, name: row.name, isAdmin: isAdminEmail(row.email), tokenHash: sha256(token) };
 }
 
 // simple in-memory rate limiter
@@ -596,7 +605,7 @@ route('POST', '/api/auth/signup', async ({ req, res, body }) => {
   const id = uid();
   db.prepare('INSERT INTO users (id, email, name, pass_hash, created_at) VALUES (?,?,?,?,?)').run(id, email, name, await hashPassword(password), now());
   createSession(req, res, id);
-  return { user: { id, email, name } };
+  return { user: publicUser({ id, email, name }) };
 }, { auth: false });
 
 route('POST', '/api/auth/login', async ({ req, res, body }) => {
@@ -606,8 +615,10 @@ route('POST', '/api/auth/login', async ({ req, res, body }) => {
   const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   const ok = await verifyPassword(String(body.password || ''), u ? u.pass_hash : DUMMY_HASH);
   if (!u || !ok) throw new HttpError(401, 'Incorrect email or password');
+  if (u.disabled) throw new HttpError(403, 'This account has been disabled. Please contact the administrator.');
   createSession(req, res, u.id);
-  return { user: { id: u.id, email: u.email, name: u.name } };
+  db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(now(), u.id);
+  return { user: publicUser(u) };
 }, { auth: false });
 
 route('POST', '/api/auth/logout', ({ req, res, user }) => {
@@ -616,7 +627,7 @@ route('POST', '/api/auth/logout', ({ req, res, user }) => {
   return { ok: true };
 }, { auth: false });
 
-route('GET', '/api/me', ({ user }) => ({ user: user ? { id: user.id, email: user.email, name: user.name } : null, features: { scan: OCR_AVAILABLE } }), { auth: false });
+route('GET', '/api/me', ({ user }) => ({ user: user ? publicUser(user) : null, features: { scan: OCR_AVAILABLE } }), { auth: false });
 
 route('POST', '/api/scan-receipt', async ({ user, body }) => {
   if (!OCR_AVAILABLE) throw new HttpError(503, 'Receipt scanning is not available on this server');
@@ -653,7 +664,108 @@ route('PATCH', '/api/me', async ({ req, res, user, body }) => {
     createSession(req, res, user.id);
   }
   const u = db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(user.id);
-  return { user: u };
+  return { user: publicUser(u) };
+});
+
+// ───────────────────────── admin: user management ─────────────────────────
+function requireAdmin(user) { if (!user || !user.isAdmin) throw new HttpError(403, 'Administrator access is required'); }
+const tempPassword = () => crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'x');
+function adminUserRow(u) {
+  const groups = db.prepare('SELECT COUNT(*) AS n FROM members WHERE user_id = ?').get(u.id).n;
+  const owned = db.prepare('SELECT COUNT(*) AS n FROM groups WHERE owner_id = ?').get(u.id).n;
+  const sessions = db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?').get(u.id, now()).n;
+  return { id: u.id, name: u.name, email: u.email, createdAt: u.created_at, lastSeen: u.last_seen || null, disabled: !!u.disabled, isAdmin: isAdminEmail(u.email), groups, owned, sessions };
+}
+function adminTarget(user, id, { notSelf = false, notAdmin = false } = {}) {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) throw new HttpError(404, 'User not found');
+  if (notSelf && u.id === user.id) throw bad('You cannot do this to your own account');
+  if (notAdmin && isAdminEmail(u.email)) throw bad('Administrator accounts cannot be changed here');
+  return u;
+}
+
+route('GET', '/api/admin/users', ({ user, url }) => {
+  requireAdmin(user);
+  const q = String(url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 100);
+  const rows = q
+    ? db.prepare('SELECT * FROM users WHERE lower(name) LIKE ? OR lower(email) LIKE ? ORDER BY created_at DESC LIMIT 500').all(`%${q}%`, `%${q}%`)
+    : db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 500').all();
+  const week = now() - 7 * 864e5;
+  return {
+    users: rows.map(adminUserRow),
+    stats: {
+      users: db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
+      active: db.prepare('SELECT COUNT(*) AS n FROM users WHERE last_seen > ?').get(week).n,
+      disabled: db.prepare('SELECT COUNT(*) AS n FROM users WHERE disabled = 1').get().n,
+      groups: db.prepare('SELECT COUNT(*) AS n FROM groups').get().n,
+      expenses: db.prepare("SELECT COUNT(*) AS n FROM expenses WHERE kind != 'transfer'").get().n,
+    },
+  };
+});
+
+route('POST', '/api/admin/users', async ({ user, body }) => {
+  requireAdmin(user);
+  const name = str(body.name, { max: 40, field: 'Name' });
+  const email = str(body.email, { max: 200, field: 'Email' }).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address');
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email address already exists');
+  const password = tempPassword();
+  const id = uid();
+  db.prepare('INSERT INTO users (id, email, name, pass_hash, created_at) VALUES (?,?,?,?,?)').run(id, email, name, await hashPassword(password), now());
+  return { user: adminUserRow(db.prepare('SELECT * FROM users WHERE id = ?').get(id)), password };
+});
+
+route('PATCH', '/api/admin/users/:uid', ({ user, params, body }) => {
+  requireAdmin(user);
+  const u = adminTarget(user, params.uid);
+  if (body.name !== undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(str(body.name, { max: 40, field: 'Name' }), u.id);
+  if (body.email !== undefined) {
+    const email = str(body.email, { max: 200, field: 'Email' }).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ?').get(email, u.id)) throw new HttpError(409, 'Another account already uses this email address');
+    if (u.id === user.id && !isAdminEmail(email)) throw bad('Changing your own email would remove your administrator access');
+    db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, u.id);
+  }
+  if (body.disabled !== undefined) {
+    adminTarget(user, params.uid, { notSelf: true, notAdmin: true });
+    db.prepare('UPDATE users SET disabled = ? WHERE id = ?').run(body.disabled ? 1 : 0, u.id);
+    if (body.disabled) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+  }
+  return { user: adminUserRow(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)) };
+});
+
+route('POST', '/api/admin/users/:uid/reset-password', async ({ user, params }) => {
+  requireAdmin(user);
+  const u = adminTarget(user, params.uid, { notSelf: true });
+  const password = tempPassword();
+  db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(await hashPassword(password), u.id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+  return { user: adminUserRow(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)), password };
+});
+
+route('POST', '/api/admin/users/:uid/sign-out', ({ user, params }) => {
+  requireAdmin(user);
+  const u = adminTarget(user, params.uid, { notSelf: true });
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+  return { user: adminUserRow(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)) };
+});
+
+route('DELETE', '/api/admin/users/:uid', ({ user, params }) => {
+  requireAdmin(user);
+  const u = adminTarget(user, params.uid, { notSelf: true, notAdmin: true });
+  const affected = [];
+  tx(() => {
+    // Groups they own pass to another member who has joined; groups with nobody else are deleted.
+    for (const g of db.prepare('SELECT id FROM groups WHERE owner_id = ?').all(u.id)) {
+      const next = db.prepare('SELECT user_id FROM members WHERE group_id = ? AND user_id IS NOT NULL AND user_id != ? ORDER BY created_at').get(g.id, u.id);
+      if (next) db.prepare('UPDATE groups SET owner_id = ? WHERE id = ?').run(next.user_id, g.id);
+      else { db.prepare('DELETE FROM groups WHERE id = ?').run(g.id); fs.rmSync(path.join(RECEIPT_DIR, g.id), { recursive: true, force: true }); }
+    }
+    for (const m of db.prepare('SELECT group_id FROM members WHERE user_id = ?').all(u.id)) affected.push(m.group_id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(u.id); // members are kept (unclaimed) so balances stay intact
+  });
+  for (const gid of affected) afterChange(gid);
+  return { ok: true };
 });
 
 // groups
