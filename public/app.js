@@ -2591,3 +2591,32 @@ function openGroupSettings() {
     }
     route();
 })();
+
+// ════════════════════════════════════════════════════════════
+//  Auto-update: a tab or home-screen app left open keeps the old code in
+//  memory. When the app comes back into view (and every 5 minutes), check
+//  the version the server is serving and reload if it changed, but never
+//  while a form or dialog is open.
+// ════════════════════════════════════════════════════════════
+(() => {
+    const mine = (document.querySelector('script[src*="app.js?v="]')?.getAttribute('src') || '').match(/v=([a-f0-9]+)/)?.[1];
+    if (!mine) return;
+    let pending = false, last = 0;
+    const busy = () => !!document.querySelector('.sheet, .menu') || document.activeElement?.matches('input, textarea, select');
+    const apply = () => { if (pending && !busy() && document.visibilityState === 'visible') location.reload(); };
+    async function check() {
+        if (pending || Date.now() - last < 30e3) return apply();
+        last = Date.now();
+        try {
+            const html = await (await fetch('/', { cache: 'no-store', credentials: 'same-origin' })).text();
+            const live = html.match(/app\.js\?v=([a-f0-9]+)/)?.[1];
+            if (live && live !== mine) pending = true;
+        } catch { /* offline: try again later */ }
+        apply();
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    window.addEventListener('focus', check);
+    window.addEventListener('popstate', apply);
+    document.addEventListener('click', () => setTimeout(apply, 0), true);
+    setInterval(check, 5 * 60e3);
+})();
