@@ -66,7 +66,7 @@ export function openExpenseDetail(id) {
                     catch (ex) { toastError(ex); at.classList.remove('loading'); at.disabled = false; }
                 });
             }
-            $('[data-del]', el).addEventListener('click', async () => { close(); await deleteExpense(e); });
+            $('[data-del]', el).addEventListener('click', async () => { if (!await confirmDeleteExpense(e)) return; close(); await deleteExpense(e, { confirmed: true }); });
             if (!e.pending) bindComments(el, e);
         },
     });
@@ -104,9 +104,12 @@ export function bindComments(el, e) {
     });
 }
 
-export async function deleteExpense(e) {
-    const ok = await confirmDialog({ title: e.kind === 'transfer' ? tr('Delete this payment?') : tr('Delete “{title}”?', { title: e.title }), message: tr('Balances will be recalculated for everyone in the group.'), confirm: tr('Delete'), danger: true, ic: 'trash' });
-    if (!ok) return;
+// Ask first; the sheet the button is in stays open until the answer is yes.
+export function confirmDeleteExpense(e) {
+    return confirmDialog({ title: e.kind === 'transfer' ? tr('Delete this payment?') : tr('Delete “{title}”?', { title: e.title }), message: tr('Balances will be recalculated for everyone in the group.'), confirm: tr('Delete'), danger: true, ic: 'trash' });
+}
+export async function deleteExpense(e, { confirmed = false } = {}) {
+    if (!confirmed && !await confirmDeleteExpense(e)) return;
     const gid = S.groupId;
     const done = e.kind === 'transfer' ? tr('Payment deleted') : tr('Deleted “{title}”', { title: e.title });
     // Not on the server yet, or no connection: change what is waiting to sync.

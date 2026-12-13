@@ -1,10 +1,10 @@
 import { CATS, CURRENCIES, TAXES, TIP_PRESETS, catOf, catTile, icon, pctStr, taxAmount, taxParts } from './constants.js';
 import { $, $$, allocate, av, debounce, digits, esc, isoDaysAgo, majorStr, money, parseAmount, suggestCategory, todayISO } from './util.js';
 import { ACTIONS, S, api } from './state.js';
-import { openSheet, toast, toastError, withBusy } from './ui.js';
+import { confirmDialog, openSheet, toast, toastError, withBusy } from './ui.js';
 import { compressImage, openReceiptViewer, scanReceipt, uploadReceipt } from './receipts.js';
 import { bindTab, renderTab, rerender, setData } from './group.js';
-import { deleteExpense } from './detail.js';
+import { confirmDeleteExpense, deleteExpense } from './detail.js';
 import { openItemizer } from './itemsplit.js';
 import { openShare } from './share.js';
 import { queueCreate, queueUpdate } from './sync.js';
@@ -363,7 +363,7 @@ export function openExpenseEditor(id = null, preset = {}) {
                     if (ed.included.size === d.members.length) ed.included.clear(); else d.members.forEach((m) => ed.included.add(m.id));
                     return renderSplit();
                 }
-                if (t.closest('[data-del]')) { close(); deleteExpense(ex); }
+                if (t.closest('[data-del]')) { confirmDeleteExpense(ex).then((ok) => { if (ok) { close(); deleteExpense(ex, { confirmed: true }); } }); }
             });
             el.addEventListener('change', (e) => {
                 const cb = e.target.closest('[data-inc]');
@@ -400,9 +400,10 @@ export function openExpenseEditor(id = null, preset = {}) {
             $('#receiptF', el).addEventListener('click', (e) => {
                 if (e.target.closest('[data-rc-pick]')) { rcInput.value = ''; rcInput.click(); }
                 else if (e.target.closest('[data-rc-remove]')) {
-                    if (ed.receiptPreview) { URL.revokeObjectURL(ed.receiptPreview); ed.receiptPreview = null; ed.receiptBlob = null; }
-                    else ed.receiptRemove = true;
-                    renderReceipt();
+                    // A photo picked just now is only discarded; a saved one is deleted on save, so ask first.
+                    if (ed.receiptPreview) { URL.revokeObjectURL(ed.receiptPreview); ed.receiptPreview = null; ed.receiptBlob = null; renderReceipt(); }
+                    else confirmDialog({ title: tr('Remove the receipt photo?'), message: tr('The photo is deleted when you save this expense.'), confirm: tr('Remove'), danger: true, ic: 'trash' })
+                        .then((ok) => { if (ok) { ed.receiptRemove = true; renderReceipt(); } });
                 } else if (e.target.closest('[data-rc-view]')) openReceiptViewer($('.rc-thumb img', el).src);
             });
             const status = $('#scanStatus', el);

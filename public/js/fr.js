@@ -1,6 +1,11 @@
 // French translations for the app. The English text is the key (see i18n.js).
 // test/i18n.test.js fails when a tr()/th() phrase in public/js has no entry here.
 export const FR = {
+    "Remove the receipt photo?": "Retirer la photo du reçu\u00a0?",
+    "The photo is deleted when you save this expense.": "La photo sera supprimée à l’enregistrement de la dépense.",
+    "Unlink {a} and {b}?": "Dissocier {a} et {b}\u00a0?",
+    "Their balances will be shown separately again. No expenses are changed.": "Leurs soldes seront de nouveau affichés séparément. Aucune dépense n’est modifiée.",
+    "Unlink": "Dissocier",
     " and ": " et ",
     "(before tax & tip)": "(avant taxes et pourboire)",
     "(before tax)": "(avant taxes)",

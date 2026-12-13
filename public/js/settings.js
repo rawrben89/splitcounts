@@ -39,6 +39,8 @@ export function openCouples() {
                 }
                 const u = e.target.closest('[data-unpair]');
                 if (u) {
+                    const a = d.members.find((m) => m.id === u.dataset.unpair); const b = a && d.members.find((m) => m.id === a.partnerId);
+                    if (!await confirmDialog({ title: tr('Unlink {a} and {b}?', { a: a?.name || '', b: b?.name || '' }), message: tr('Their balances will be shown separately again. No expenses are changed.'), confirm: tr('Unlink'), danger: true, ic: 'heart' })) return;
                     try { setData(await api('PATCH', `/api/groups/${encodeURIComponent(S.groupId)}/members/${encodeURIComponent(u.dataset.unpair)}`, { partnerId: null })); close(); toast(tr('Couple removed')); openCouples(); } catch (ex) { toastError(ex); }
                 }
             });
