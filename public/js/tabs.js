@@ -156,8 +156,7 @@ export function renderBalancesTab() {
                 <span class="ev-amt num">${b ? money(b, cur, { sign: true }) : `${icon('check')}${th('Settled')}`}</span>
             </div>
             ${chips ? `<div class="ev-pays">${out.map((t) => `<div class="ev-pay">
-                <span class="ev-arrow">${icon('right')}</span>${unitAv(t.to, 22)}
-                <span class="ev-to">${esc(unitName(t.to))}</span>
+                <span class="ev-to">${tr(t.from.includes('+') ? '{a} pay {b}' : '{a} pays {b}', { a: `<strong>${esc(unitName(t.from))}</strong>`, b: `<strong>${esc(unitName(t.to, { cap: false }))}</strong>` })}</span>
                 <span class="ev-pamt num">${money(t.amount, cur)}</span>
                 <button type="button" class="ev-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}" title="${th('Mark as paid')}">${icon('check')}</button>
             </div>`).join('')}</div>` : ''}
