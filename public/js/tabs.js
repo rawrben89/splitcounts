@@ -1,5 +1,5 @@
 import { CATS, catOf, catTile, icon, illo, pctStr } from './constants.js';
-import { $, ago, av, dayLabel, digits, esc, majorStr, money, parseAmount } from './util.js';
+import { $, ago, av, dayLabel, digits, esc, linkify, majorStr, money, parseAmount } from './util.js';
 import { ACTIONS, S, api } from './state.js';
 import { toast, toastError, withBusy } from './ui.js';
 import { navigate } from './router.js';
@@ -293,7 +293,7 @@ export function renderActivityTab() {
         if (/^created the group/.test(t)) return ['sparkles', 'pri'];
         return ['user', 'muted'];
     };
-    return `<div class="card act-card">${S.activity.map((a) => { const [ic, tone] = actIcon(a); return `<div class="act-row"><span class="act-av">${av(byName[a.actor] || { name: a.actor, color: 0 }, 36)}<span class="act-ic ${tone}">${icon(ic)}</span></span><div class="tx"><div><strong>${esc(a.actor === (S.data.members.find((m) => m.isMe) || {}).name && LANG === 'en' ? 'You' : a.actor)}</strong> ${esc(a.summary)}</div><div class="when" title="${esc(new Date(a.at).toLocaleString(LOCALE))}">${esc(ago(a.at))}</div></div></div>`; }).join('')}</div>
+    return `<div class="card act-card">${S.activity.map((a) => { const [ic, tone] = actIcon(a); return `<div class="act-row"><span class="act-av">${av(byName[a.actor] || { name: a.actor, color: 0 }, 36)}<span class="act-ic ${tone}">${icon(ic)}</span></span><div class="tx"><div><strong>${esc(a.actor === (S.data.members.find((m) => m.isMe) || {}).name && LANG === 'en' ? 'You' : a.actor)}</strong> ${linkify(a.summary)}</div><div class="when" title="${esc(new Date(a.at).toLocaleString(LOCALE))}">${esc(ago(a.at))}</div></div></div>`; }).join('')}</div>
     ${S.activityMore ? `<div style="text-align:center;margin-top:14px"><button type="button" class="btn btn-secondary" data-act="more-activity">${th('Load older activity')}</button></div>` : ''}`;
 }
 export async function loadActivity(more = false) {

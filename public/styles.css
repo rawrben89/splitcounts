@@ -1977,3 +1977,7 @@ body:not(:has(.tabbar)) .offline-pill { bottom: calc(92px + var(--safe-b)); }
 .auth-lang svg { width: 15px; height: 15px; }
 .show-sm { display: none; }
 @media (max-width: 720px) { .show-sm { display: inline; } }
+
+/* Web addresses in notes, comments and activity */
+.ulink { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; word-break: break-word; }
+.ulink:hover { text-decoration-thickness: 2px; }

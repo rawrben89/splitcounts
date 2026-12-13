@@ -1,5 +1,5 @@
 import { catOf, catTile, icon, taxLabel, tipLabel, pctStr } from './constants.js';
-import { $, ago, av, esc, fullDate, majorStr, money } from './util.js';
+import { $, ago, av, esc, fullDate, linkify, majorStr, money } from './util.js';
 import { S, api } from './state.js';
 import { confirmDialog, openSheet, toast, toastError } from './ui.js';
 import { compressImage, openReceiptViewer, receiptUrl, uploadReceipt } from './receipts.js';
@@ -30,7 +30,7 @@ export function openExpenseDetail(id) {
             ${e.origCurrency !== cur ? `<div class="sub num">${money(e.origAmount, e.origCurrency)} · 1 ${e.origCurrency} = ${(+e.rate).toLocaleString(LOCALE, { maximumFractionDigits: 6 })} ${cur}</div>` : ''}
             <div class="sub">${esc(fullDate(e.date))}</div>
         </div>
-        ${e.notes ? `<div class="xd-notes">${esc(e.notes)}</div>` : ''}
+        ${e.notes ? `<div class="xd-notes">${linkify(e.notes)}</div>` : ''}
         ${e.receipt ? `<button type="button" class="xd-receipt" data-receipt aria-label="${th('View receipt')}"><img src="${esc(receiptUrl(e))}" alt="${th('Receipt for {title}', { title: e.title })}" loading="lazy"><span class="xd-receipt-tag">${icon('receipt')}${th('Receipt')}</span></button>`
             : e.pending ? '' : `<button type="button" class="rc-add rc-add-inline" data-attach>${icon('camera')}<span><strong>${th('Attach a receipt')}</strong><small>${th('Take a photo or choose one from your library')}</small></span></button><input type="file" id="xd-file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">`}
         ${isT ? `<dl class="kv"><dt>${th('From')}</dt><dd>${esc(nameOf(e.payerId))}</dd><dt>${th('To')}</dt><dd>${esc(nameOf(e.shares[0]?.m))}</dd>${e.title !== 'Payment' ? `<dt>${th('Note')}</dt><dd>${esc(e.title)}</dd>` : ''}</dl></div><div class="xd-col">` : `
@@ -80,7 +80,7 @@ export function bindComments(el, e) {
         $('#cmCount', el).textContent = comments.length || '';
         listEl.innerHTML = comments.length ? comments.map((c) => `<div class="cm ${c.mine ? 'mine' : ''}">${av(mm[c.memberId] || { name: c.author, color: 0 }, 30)}
             <div class="cm-bubble"><div class="cm-top"><strong>${esc(c.mine ? tr('You') : c.author)}</strong><span title="${esc(new Date(c.at).toLocaleString(LOCALE))}">${esc(ago(c.at))}</span>${c.mine || S.data.group.isOwner ? `<button type="button" class="cm-del" data-cdel="${esc(c.id)}" aria-label="${th('Delete comment')}">${icon('x')}</button>` : ''}</div>
-            <div class="cm-body">${esc(c.body)}</div></div></div>`).join('')
+            <div class="cm-body">${linkify(c.body)}</div></div></div>`).join('')
             : `<p class="cm-empty">${th('No comments yet. Ask a question or add a detail for the group.')}</p>`;
     };
     const toEnd = () => { const sb = $('.sheet-body', el); if (sb) sb.scrollTop = sb.scrollHeight; };
