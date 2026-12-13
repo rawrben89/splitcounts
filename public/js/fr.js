@@ -301,6 +301,8 @@ export const FR = {
     "Manage users": "Gérer les utilisateurs",
     "Manitoba": "Manitoba",
     "Mark as paid": "Marquer comme payé",
+    "{n} payment": "{n}\u00a0paiement",
+    "{n} payments": "{n}\u00a0paiements",
     "Gets back from {names}": "À recevoir de {names}",
     "Pays {names}": "Paie {names}",
     "Is owed": "On lui doit",
