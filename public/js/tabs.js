@@ -1,7 +1,8 @@
 import { CATS, catOf, catTile, icon, illo, pctStr } from './constants.js';
 import { $, ago, av, dayLabel, digits, esc, linkify, majorStr, money, parseAmount } from './util.js';
 import { ACTIONS, S, api } from './state.js';
-import { toast, toastError, withBusy } from './ui.js';
+import { openSheet, toast, toastError, withBusy } from './ui.js';
+import { byDateDesc } from './ledger.js';
 import { navigate } from './router.js';
 import { skeletonRows } from './home.js';
 import { paidPhrase, computeBalances, groupTotals, hasCouples, myShareOf, nameOf, settlePlan, simplifyDebts, unitAv, unitBalances, unitMembers, unitName, unitOf, unitRep } from './calc.js';
@@ -97,6 +98,13 @@ document.addEventListener('click', (e) => {
 });
 
 // ── Balances tab
+// "Gus pays Bob" / "Dan & Eve pay Bob" / "You pay Bob", names in bold (HTML).
+function paySentence(t) {
+    const to = `<strong>${esc(unitName(t.to, { cap: false }))}</strong>`;
+    return t.from === S.data.meId ? tr('You pay {b}', { b: to }).replace(/^([^\s<]+)/, '<strong>$1</strong>')
+        : tr(t.from.includes('+') ? '{a} pay {b}' : '{a} pays {b}', { a: `<strong>${esc(unitName(t.from))}</strong>`, b: to });
+}
+const markPaidBtn = (t) => `<button type="button" class="ev-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}<span>${th('Mark as paid')}</span></button>`;
 export function renderBalancesTab() {
     const d = S.data; const cur = d.group.currency;
     if (d.members.length < 2) return `<div class="card"><div class="empty">${illo('users')}<h3>${th('No other members yet')}</h3><p>${th('Invite members to begin sharing expenses.')}</p><button type="button" class="btn btn-primary" data-act="share">${icon('link')}${th('Invite friends')}</button></div></div>`;
@@ -142,21 +150,19 @@ export function renderBalancesTab() {
         const inn = txs.filter((t) => t.to === u);
         const cap = b > 0 && inn.length ? th('Gets back from {names}', { names: names(inn.map((t) => t.from)) }) : '';
         return `<div class="ev-row ${toneOf(b)}${me ? ' me' : ''}"${cap ? ` title="${cap}"` : ''}>
-            ${unitAv(u, 36)}
-            <span class="ev-nm"><span class="ev-name">${esc(ms.map((m) => m.name).join(' & '))}</span>${pairTag(ms)}${me ? `<span class="badge primary">${th('You')}</span>` : ''}</span>
+            <button type="button" class="ev-who" data-act="person" data-unit="${esc(u)}">${unitAv(u, 36)}
+            <span class="ev-nm"><span class="ev-name">${esc(ms.map((m) => m.name).join(' & '))}</span>${pairTag(ms)}${me ? `<span class="badge primary">${th('You')}</span>` : ''}</span></button>
             <span class="ev-amt num">${b ? money(b, cur, { sign: true }) : `${icon('check')}${th('Settled')}`}</span>
         </div>`;
     };
     // One line per payment (To pay): "Annie pays Phany  CA$124.30  ✓".
     const payRow = (t) => {
-        const me = t.from === myUnit; const to = `<strong>${esc(unitName(t.to, { cap: false }))}</strong>`;
-        const text = t.from === d.meId ? tr('You pay {b}', { b: to }).replace(/^([^\s<]+)/, '<strong>$1</strong>')
-            : tr(t.from.includes('+') ? '{a} pay {b}' : '{a} pays {b}', { a: `<strong>${esc(unitName(t.from))}</strong>`, b: to });
-        return `<div class="ev-row neg${me ? ' me' : ''}">
-            ${unitAv(t.from, 36)}
-            <span class="ev-nm ev-pay-tx"><span class="ev-name">${text}</span></span>
+        const me = t.from === myUnit; const text = paySentence(t);
+        return `<div class="ev-row neg pay${me ? ' me' : ''}">
+            <button type="button" class="ev-who" data-act="person" data-unit="${esc(t.from)}">${unitAv(t.from, 36)}
+            <span class="ev-nm ev-pay-tx"><span class="ev-name">${text}</span><span class="ev-amt ev-amt-m num">${money(t.amount, cur)}</span></span></button>
             <span class="ev-amt num">${money(t.amount, cur)}</span>
-            <button type="button" class="ev-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}" title="${th('Mark as paid')}">${icon('check')}</button>
+            ${markPaidBtn(t)}
         </div>`;
     };
     return `
@@ -192,6 +198,47 @@ export function renderBalancesTab() {
     </div>`;
 }
 
+// Tap a name in Everyone: how that person's balance adds up, expense by expense.
+ACTIONS['person'] = (el) => openPersonSheet(el.dataset.unit);
+function openPersonSheet(u) {
+    const d = S.data; const cur = d.group.currency;
+    if (!unitMembers(u).length) return;
+    const ids = new Set(unitMembers(u).map((m) => m.id));
+    const bal = unitBalances(computeBalances())[u] || 0;
+    let paid = 0, share = 0, moved = 0;
+    const rows = [];
+    for (const e of [...d.expenses].sort(byDateDesc)) {
+        const sign = e.kind === 'income' ? -1 : 1;
+        const p = ids.has(e.payerId) ? e.amount : 0;
+        const sh = e.shares.reduce((n, x) => n + (ids.has(x.m) ? x.c : 0), 0);
+        if (!p && !sh) continue;
+        const net = sign * (p - sh);
+        const isT = e.kind === 'transfer';
+        if (isT) moved += net; else { paid += sign * p; share += sign * sh; }
+        const sub = [dayLabel(e.date), p ? (e.kind === 'income' ? tr('Received {amount}', { amount: money(e.amount, cur) }) : tr('Paid {amount}', { amount: money(e.amount, cur) })) : '', sh && !isT ? tr('Share {amount}', { amount: money(sh, cur) }) : ''].filter(Boolean).join(' · ');
+        rows.push(`<button type="button" class="pb-row" data-x="${esc(e.id)}">
+            ${catTile(isT ? 'transfer' : e.category)}
+            <span class="pb-main"><span class="pb-title">${esc(isT ? paidPhrase(e.payerId, e.shares[0]?.m) : e.title)}</span><span class="pb-sub num">${esc(sub)}</span></span>
+            <span class="pb-net num ${net > 0 ? 'pos' : net < 0 ? 'neg' : 'zero'}">${net ? money(net, cur, { sign: true }) : money(0, cur)}</span>
+        </button>`);
+    }
+    const todo = settlePlan().filter((t) => t.from === u || t.to === u);
+    const tone = bal > 0 ? 'pos' : bal < 0 ? 'neg' : 'zero';
+    openSheet({
+        title: unitName(u), cls: 'pb-sheet',
+        body: `<div class="pb-top ${tone}">${unitAv(u, 56)}
+            <div><div class="pb-l">${bal > 0 ? th('To receive') : bal < 0 ? th('To pay') : th('Settled')}</div><div class="pb-amt num">${bal ? money(bal, cur, { abs: true }) : th('All settled up')}</div></div></div>
+        <dl class="kv pb-kv">
+            <dt>${th('Paid')}</dt><dd class="num">${money(paid, cur)}</dd>
+            <dt>${th('Share')}</dt><dd class="num">−${money(share, cur)}</dd>
+            ${moved ? `<dt>${th('Payments')}</dt><dd class="num">${money(moved, cur, { sign: true })}</dd>` : ''}
+            <dt><strong>${th('Balance')}</strong></dt><dd class="num ${tone}"><strong>${bal ? money(bal, cur, { sign: true }) : money(0, cur)}</strong></dd>
+        </dl>
+        ${todo.length ? `<div class="eyebrow pb-eb">${th('To settle')}</div><div class="pb-todo">${todo.map((t) => `<div class="pb-pay"><span class="ev-pay-tx">${paySentence(t)}</span><span class="pb-pamt num">${money(t.amount, cur)}</span>${markPaidBtn(t)}</div>`).join('')}</div>` : ''}
+        <div class="eyebrow pb-eb">${th('Expenses')}</div>
+        ${rows.length ? `<div class="pb-list">${rows.join('')}</div>` : `<p class="pb-empty">${th('Nothing yet')}</p>`}`,
+    });
+}
 ACTIONS['mark-paid'] = (el) => openExpenseEditor(null, { kind: 'transfer', payerId: el.dataset.from, toId: el.dataset.to, amount: majorStr(+el.dataset.amt, S.data.group.currency) });
 ACTIONS['remind'] = async (el) => {
     const d = S.data; const ms = unitMembers(el.dataset.from);
