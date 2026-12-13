@@ -105,7 +105,6 @@ export function renderBalancesTab() {
     const units = [...new Set(d.members.map((m) => unitOf(m.id)))].sort((a, b) => bal[b] - bal[a]);
     const txs = settlePlan();
     const myUnit = unitOf(d.meId);
-    const isMine = (t) => t.from === myUnit || t.to === myUnit;
     const couples = hasCouples();
     const inCouple = myUnit.includes('+');
     const partner = inCouple ? unitMembers(myUnit).find((m) => m.id !== d.meId) : null;
@@ -118,7 +117,8 @@ export function renderBalancesTab() {
     }
     const iOwe = cardTxs.filter((t) => t.from === cardUnit);
     const owedMe = cardTxs.filter((t) => t.to === cardUnit);
-    const others = txs.filter((t) => !isMine(t));
+    // Who each party pays, shown under their row in the Everyone list (your own payments are in the card above).
+    const pays = (u) => txs.filter((t) => t.from === u);
     const nOwed = units.filter((u) => (bal[u] || 0) > 0).length; const nOwe = units.filter((u) => (bal[u] || 0) < 0).length;
     const both = inCouple && !justMe;
     const youRow = (t) => {
@@ -151,15 +151,15 @@ export function renderBalancesTab() {
                 <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}${th('Couple')}</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ` <span class="badge primary">${th('You')}</span>` : ''}`}</span><span class="bal-amt num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? th('Settled') : money(b, cur, { sign: true })}</span></div>
                 <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
                     <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? th('Settled') : money(b, cur, { sign: true })}</span></div>
+                ${u !== myUnit && pays(u).length ? `<div class="bal-pays">${pays(u).map((t) => `<div class="bal-pay">
+                    <span class="op-arrow">${icon('right')}</span>${unitAv(t.to, 22)}
+                    <span class="bp-nm">${esc(unitName(t.to))}</span>
+                    <span class="num bp-amt">${money(t.amount, cur)}</span>
+                    <button type="button" class="icon-btn sm op-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}">${icon('check')}</button>
+                </div>`).join('')}</div>` : ''}
             </div>`;
         }).join('')}
     </div>
-    ${others.length ? `<div class="section-head"><h2>${th('Other payments')}</h2><span class="bal-sum"><span>${thn(others.length, '{n} to settle|one', '{n} to settle')}</span></span></div>
-    <div class="card op-list">${others.map((t) => `<div class="op-row">
-        <span class="op-avs">${unitAv(t.from, 30)}<span class="op-arrow">${icon('right')}</span>${unitAv(t.to, 30)}</span>
-        <span class="op-tx"><span>${tr(t.from.includes('+') ? '{a} pay {b}' : '{a} pays {b}', { a: `<strong>${esc(unitName(t.from))}</strong>`, b: `<strong>${esc(unitName(t.to, { cap: false }))}</strong>` })}</span><span class="num">${money(t.amount, cur)}</span></span>
-        <button type="button" class="icon-btn sm op-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}">${icon('check')}</button>
-    </div>`).join('')}</div>` : ''}
     <div class="section-head"><h2>${th('Options')}</h2></div>
     <div class="card" style="overflow:hidden">
         <div class="toggle-row">
