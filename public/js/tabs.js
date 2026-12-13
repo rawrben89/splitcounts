@@ -135,26 +135,28 @@ export function renderBalancesTab() {
         return n.length > 1 ? `${n.slice(0, -1).join(', ')}${tr(' and ')}${n[n.length - 1]}` : n[0];
     };
     const toneOf = (b) => (b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero');
+    const pairTag = (ms) => (ms.length > 1 ? `<span class="ev-heart" title="${th('Couple')}" aria-label="${th('Couple')}">${icon('heart')}</span>` : '');
+    // One line per person (To receive, Settled).
     const evRow = (u) => {
-        const b = bal[u] || 0;
-        const ms = unitMembers(u); const pair = ms.length > 1; const me = u === myUnit;
-        const out = pays(u); const inn = txs.filter((t) => t.to === u);
-        const chips = out.length;
-        const cap = b > 0 ? (inn.length ? th('Gets back from {names}', { names: names(inn.map((t) => t.from)) }) : th('Is owed'))
-            : b < 0 ? (out.length ? th('Pays {names}', { names: names(out.map((t) => t.to)) }) : th('Owes'))
-            : '';
-        const tone = toneOf(b);
-        return `<div class="ev-row ${tone}${me ? ' me' : ''}${pair ? ' couple' : ''}">
-            <div class="ev-line"${cap ? ` title="${cap}"` : ''}>
-                ${unitAv(u, 36)}
-                <span class="ev-nm"><span class="ev-name">${esc(ms.map((m) => m.name).join(' & '))}</span>${pair ? `<span class="ev-heart" title="${th('Couple')}" aria-label="${th('Couple')}">${icon('heart')}</span>` : ''}${me ? `<span class="badge primary">${th('You')}</span>` : ''}</span>
-                <span class="ev-amt num">${b ? money(b, cur, { sign: true }) : `${icon('check')}${th('Settled')}`}</span>
-            </div>
-            ${chips ? `<div class="ev-pays">${out.map((t) => `<div class="ev-pay">
-                <span class="ev-to">${t.from === d.meId ? tr('You pay {b}', { b: `<strong>${esc(unitName(t.to, { cap: false }))}</strong>` }).replace(/^([^\s<]+)/, '<strong>$1</strong>') : tr(t.from.includes('+') ? '{a} pay {b}' : '{a} pays {b}', { a: `<strong>${esc(unitName(t.from))}</strong>`, b: `<strong>${esc(unitName(t.to, { cap: false }))}</strong>` })}</span>
-                <span class="ev-pamt num">${money(t.amount, cur)}</span>
-                <button type="button" class="ev-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}" title="${th('Mark as paid')}">${icon('check')}</button>
-            </div>`).join('')}</div>` : ''}
+        const b = bal[u] || 0; const ms = unitMembers(u); const me = u === myUnit;
+        const inn = txs.filter((t) => t.to === u);
+        const cap = b > 0 && inn.length ? th('Gets back from {names}', { names: names(inn.map((t) => t.from)) }) : '';
+        return `<div class="ev-row ${toneOf(b)}${me ? ' me' : ''}"${cap ? ` title="${cap}"` : ''}>
+            ${unitAv(u, 36)}
+            <span class="ev-nm"><span class="ev-name">${esc(ms.map((m) => m.name).join(' & '))}</span>${pairTag(ms)}${me ? `<span class="badge primary">${th('You')}</span>` : ''}</span>
+            <span class="ev-amt num">${b ? money(b, cur, { sign: true }) : `${icon('check')}${th('Settled')}`}</span>
+        </div>`;
+    };
+    // One line per payment (To pay): "Annie pays Phany  CA$124.30  ✓".
+    const payRow = (t) => {
+        const me = t.from === myUnit; const to = `<strong>${esc(unitName(t.to, { cap: false }))}</strong>`;
+        const text = t.from === d.meId ? tr('You pay {b}', { b: to }).replace(/^([^\s<]+)/, '<strong>$1</strong>')
+            : tr(t.from.includes('+') ? '{a} pay {b}' : '{a} pays {b}', { a: `<strong>${esc(unitName(t.from))}</strong>`, b: to });
+        return `<div class="ev-row neg${me ? ' me' : ''}">
+            ${unitAv(t.from, 36)}
+            <span class="ev-nm ev-pay-tx"><span class="ev-name">${text}</span></span>
+            <span class="ev-amt num">${money(t.amount, cur)}</span>
+            <button type="button" class="ev-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}" title="${th('Mark as paid')}">${icon('check')}</button>
         </div>`;
     };
     return `
@@ -175,7 +177,7 @@ export function renderBalancesTab() {
     <div class="card ev-list">${[['pos', th('To receive')], ['neg', th('To pay')], ['zero', th('Settled')]].map(([tone, label]) => {
         const us = evUnits.filter((u) => toneOf(bal[u] || 0) === tone); if (!us.length) return '';
         const sum = us.reduce((n, u) => n + Math.abs(bal[u] || 0), 0);
-        return `<section class="ev-group ${tone}"><div class="ev-gh"><span>${label}</span>${sum ? `<span class="num">${money(sum, cur)}</span>` : ''}</div>${us.map(evRow).join('')}</section>`;
+        return `<section class="ev-group ${tone}"><div class="ev-gh"><span>${label}</span>${sum ? `<span class="num">${money(sum, cur)}</span>` : ''}</div>${tone === 'neg' ? us.map((u) => (pays(u).length ? pays(u).map(payRow).join('') : evRow(u))).join('') : us.map(evRow).join('')}</section>`;
     }).join('')}</div>
     <div class="section-head"><h2>${th('Options')}</h2></div>
     <div class="card" style="overflow:hidden">
