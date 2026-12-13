@@ -129,6 +129,39 @@ export function renderBalancesTab() {
                   : `<span class="yb-acts"><button type="button" class="icon-btn sm" data-act="remind" data-from="${esc(t.from)}" data-amt="${t.amount}" aria-label="${th('Send a reminder')}">${icon('bell')}</button><button type="button" class="btn btn-secondary btn-sm" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}${th('Received')}</button></span>`}
         </div>`;
     };
+    // Everyone list: people who are owed, then people who owe (each with the payments they make), then the settled.
+    const evUnits = [...units].sort((a, b) => { const x = bal[a] || 0, y = bal[b] || 0; const g = (v) => (v > 0 ? 0 : v < 0 ? 1 : 2); return g(x) - g(y) || Math.abs(y) - Math.abs(x); });
+    const names = (us) => {
+        const n = [...us].sort((a, b) => (b === myUnit) - (a === myUnit)).map((u) => unitName(u, { cap: false }));
+        return n.length > 1 ? `${n.slice(0, -1).join(', ')}${tr(' and ')}${n[n.length - 1]}` : n[0];
+    };
+    const evRow = (u) => {
+        const b = bal[u] || 0; const w = b ? Math.max(3, Math.round((Math.abs(b) / max) * 50)) : 0;
+        const ms = unitMembers(u); const pair = ms.length > 1; const me = u === myUnit;
+        const out = pays(u); const inn = txs.filter((t) => t.to === u);
+        const chips = !me && out.length;
+        const cap = b > 0 ? (inn.length ? th('Gets back from {names}', { names: names(inn.map((t) => t.from)) }) : th('Is owed'))
+            : b < 0 ? (chips ? '' : out.length ? th('Pays {names}', { names: names(out.map((t) => t.to)) }) : th('Owes'))
+            : '';
+        const tone = b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero';
+        return `<div class="ev-row ${tone}${me ? ' me' : ''}${pair ? ' couple' : ''}">
+            <span class="ev-av">${unitAv(u, 40)}</span>
+            <div class="ev-main">
+                <div class="ev-top">
+                    <span class="ev-nm">${pair ? `<span class="ev-name">${esc(ms.map((m) => m.name).join(' & '))}</span><span class="couple-tag">${icon('heart')}${th('Couple')}</span>` : `<span class="ev-name">${esc(ms[0].name)}</span>`}${me ? `<span class="badge primary">${th('You')}</span>` : ''}</span>
+                    <span class="ev-amt num">${b ? money(b, cur, { sign: true }) : `${icon('check')}${th('Settled')}`}</span>
+                </div>
+                ${cap ? `<div class="ev-cap">${cap}</div>` : ''}
+                ${b ? `<div class="ev-track" aria-hidden="true"><i class="ev-bar" style="--w:${w}%"></i></div>` : ''}
+                ${chips ? `<div class="ev-pays">${out.map((t) => `<div class="ev-pay">
+                    <span class="ev-arrow">${icon('right')}</span>${unitAv(t.to, 24)}
+                    <span class="ev-to">${esc(unitName(t.to))}</span>
+                    <span class="ev-pamt num">${money(t.amount, cur)}</span>
+                    <button type="button" class="ev-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}" title="${th('Mark as paid')}">${icon('check')}<span>${th('Paid')}</span></button>
+                </div>`).join('')}</div>` : ''}
+            </div>
+        </div>`;
+    };
     return `
     <section class="yb-card ${myBal > 0 ? 'is-pos' : myBal < 0 ? 'is-neg' : 'is-zero'}">
         <div class="yb-head">
@@ -143,23 +176,7 @@ export function renderBalancesTab() {
         ${justMe ? `<p class="yb-note">${th("Only your own share. {name}'s share is not included.", { name: partner.name })}</p>` : ''}
     </section>
     <div class="section-head"><h2>${th('Everyone')}</h2><span class="bal-sum">${nOwed ? `<span class="pos">${thn(nOwed, '{n} is owed', '{n} are owed')}</span>` : ''}${nOwe ? `<span class="neg">${thn(nOwe, '{n} owes', '{n} owe')}</span>` : ''}</span></div>
-    <div class="card bal-list ${units.some((u) => u.includes('+')) ? 'has-couples' : ''}">
-        ${units.map((u) => {
-            const b = bal[u] || 0; const w = Math.max(b ? 2 : 0, Math.round((Math.abs(b) / max) * 50));
-            const ms = unitMembers(u); const pair = ms.length > 1;
-            return `<div class="bal-row ${pair ? 'couple' : ''} ${u === myUnit ? 'me' : ''}">
-                <div class="bal-who">${unitAv(u, 32)}<span class="nm">${pair ? `<span class="nm-main">${esc(ms.map((m) => m.name).join(' & '))}</span><small class="couple-tag">${icon('heart')}${th('Couple')}</small>` : `${esc(ms[0].name)}${ms[0].isMe ? ` <span class="badge primary">${th('You')}</span>` : ''}`}</span><span class="bal-amt num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? th('Settled') : money(b, cur, { sign: true })}</span></div>
-                <div class="bal-track">${b ? `<div class="bal-bar ${b > 0 ? 'pos' : 'neg'}" style="width:${w}%"></div>` : ''}
-                    <span class="bal-val num ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'zero'}">${b === 0 ? th('Settled') : money(b, cur, { sign: true })}</span></div>
-                ${u !== myUnit && pays(u).length ? `<div class="bal-pays">${pays(u).map((t) => `<div class="bal-pay">
-                    <span class="op-arrow">${icon('right')}</span>${unitAv(t.to, 22)}
-                    <span class="bp-nm">${esc(unitName(t.to))}</span>
-                    <span class="num bp-amt">${money(t.amount, cur)}</span>
-                    <button type="button" class="icon-btn sm op-paid" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}" aria-label="${th('Mark as paid')}">${icon('check')}</button>
-                </div>`).join('')}</div>` : ''}
-            </div>`;
-        }).join('')}
-    </div>
+    <div class="card ev-list">${evUnits.map(evRow).join('')}</div>
     <div class="section-head"><h2>${th('Options')}</h2></div>
     <div class="card" style="overflow:hidden">
         <div class="toggle-row">
