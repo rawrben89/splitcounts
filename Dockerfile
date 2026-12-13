@@ -5,6 +5,7 @@ RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-f
 WORKDIR /app
 COPY server.js ./
 COPY lib ./lib
+COPY routes ./routes
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node

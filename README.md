@@ -2,8 +2,9 @@
 
 Split shared expenses with friends: accounts, invite links, live shared groups.
 
-- **Server:** `server.js`, Node 22 with zero dependencies (`node:http`, `node:sqlite`, scrypt password hashing). Data is stored in `/data/splitcount.db`.
-- **Client:** `public/`, a vanilla-JS single-page app with no build step. A strict CSP is in place (no inline scripts).
+- **Server:** Node 22 with zero dependencies (`node:http`, `node:sqlite`, scrypt password hashing). Data is stored in `/data/splitcount.db`.
+  `server.js` only wires things together; the endpoints are in `routes/` (auth, admin, groups, expenses, notifications) and the shared pieces in `lib/` (database and migrations, money and splits, sessions and rate limits, live updates, receipts, backups, OCR, translations).
+- **Client:** `public/`, a vanilla-JS single-page app with no build step, split into ES modules in `public/js/` (`app.js` is the entry). The server serves the modules with a version stamp so a new deploy is never mixed with cached old files. A strict CSP is in place (no inline scripts).
 - **`index.html` (repo root):** the GitHub Pages hand-off. It forwards visitors of the old static app to `https://splitcount.rawrben.ca/`. It also passes along any groups saved in their browser, so they can import them after logging in.
 - **Admin user management** at `/admin` for the emails listed in `ADMIN_EMAILS` (in `.env`): search, add users with a temporary password, rename, reset passwords, sign out devices, disable or delete accounts.
 
@@ -22,10 +23,13 @@ Split shared expenses with friends: accounts, invite links, live shared groups.
 - Split by item: list what was on the bill (from a scan or typed in) and tap who had each item; tax and tip are shared in proportion.
 - Comments on expenses, shown in the activity feed.
 - Archive groups: hide finished groups from your home screen (personal; others are not affected).
-- Works offline: the app and your groups open without a connection, and new expenses are saved on the device and synced when you reconnect (no duplicates, even on retry).
+- Works offline: the app and your groups open without a connection. New entries, edits and deletions are saved on the device, marked "Pending", and synced when you reconnect (no duplicates, even on retry). If someone else changed the same entry in the meantime, their version is kept and you are told.
+- Fast sync: after the first load the app only downloads what changed since its last copy (`?since=`), for groups and for live updates.
+- Notification bell: what other people added or changed in your groups, with a live unread count.
+- English and French (Canadian), following the browser or chosen in Account → Language. Server messages and the activity feed are translated too.
 - Balances, with simplified debts or pairwise debts. One-tap "Mark as paid" and "Remind".
 - Stats (by category, by month, paid vs. share), an activity feed, and undo after a delete.
-- Live updates via Server-Sent Events. CSV export.
+- Live updates via Server-Sent Events (one stream per user). CSV export.
 - Dark mode, installable as a PWA, mobile-first layout.
 
 ## Run
@@ -36,6 +40,17 @@ docker compose up -d --build                     # http://127.0.0.1:8097
 ```
 
 Dev without Docker: `DATA_DIR=./data node server.js`
+
+Tests (no install needed): `node --test 'test/*.test.js'`. They cover the API (accounts, splits, balances, sync, conflicts, notifications, rate limits, French messages), the shared ledger maths against the server, and that every phrase has a French translation.
+
+## Security
+
+- Changes are refused when they come from another site (`Sec-Fetch-Site`, then the `Origin` header as a fallback).
+- Rate limits are stored in the database, so they survive restarts: logins, sign-ups and password changes, and receipt scanning (20 an hour per user).
+
+## Translations
+
+The English text is the key. In the browser, wrap text in `tr('…')` (or `th('…')` inside HTML, `trn(n, one, other)` for plurals) and add the French to `public/js/fr.js`. Server messages and activity templates are in `lib/i18n.js`. `test/i18n.test.js` fails when a phrase has no French.
 
 ## Publish at splitcount.rawrben.ca (Cloudflare Tunnel)
 

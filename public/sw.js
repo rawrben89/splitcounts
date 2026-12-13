@@ -3,7 +3,7 @@
 // - Fingerprinted assets (?v=hash) and icons: cache first (they never change).
 // - Your groups and account (/api/me, /api/groups, /api/groups/:id) and receipt photos:
 //   network first, the last copy is used offline. Cleared on log out.
-// New expenses made offline are queued by the app itself (see app.js, "Offline outbox").
+// Changes made offline are queued by the app itself (see js/sync.js and js/offline.js).
 const SHELL = 'sc-shell-v1';
 const DATA = 'sc-data-v1';
 
@@ -58,6 +58,9 @@ self.addEventListener('fetch', (event) => {
     const p = url.pathname;
 
     if (p.startsWith('/api/')) {
+        // Replies with a query (e.g. ?since=, only what changed) are partial: never cache them.
+        // The app saves the merged group itself under the plain URL.
+        if (url.search) return;
         if (p === '/api/me' || p === '/api/groups' || /^\/api\/groups\/[\w-]+$/.test(p)) return event.respondWith(networkFirst(req, DATA));
         if (/^\/api\/groups\/[\w-]+\/receipts\/[\w-]+$/.test(p)) return event.respondWith(cacheFirst(req, DATA));
         return; // live updates, exports, admin: always from the network
