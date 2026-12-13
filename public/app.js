@@ -322,6 +322,7 @@ const S = {
     mineOnly: false,
     simplify: localStorage.getItem('splitcount-simplify') !== '0',
     combine: localStorage.getItem('splitcount-combine-couples') !== '0',
+    myView: localStorage.getItem('splitcount-my-view') === 'me' ? 'me' : 'unit', // top Balances card: couple or just me
     activity: null,
     activityMore: false,
     es: null,
@@ -1498,6 +1499,10 @@ function bindTab() {
     if (cat) cat.addEventListener('change', () => { S.cat = cat.value; $('#xlist').innerHTML = renderExpenseList(); });
     const simp = $('#simplify');
     if (simp) simp.addEventListener('change', () => { S.simplify = simp.checked; localStorage.setItem('splitcount-simplify', simp.checked ? '1' : '0'); $('#tabBody').innerHTML = renderBalancesTab(); bindTab(); });
+    document.querySelectorAll('[data-my-view]').forEach((b) => b.addEventListener('click', () => {
+        S.myView = b.dataset.myView; localStorage.setItem('splitcount-my-view', S.myView);
+        $('#tabBody').innerHTML = renderBalancesTab(); bindTab();
+    }));
     const comb = $('#combine');
     if (comb) comb.addEventListener('change', () => { S.combine = comb.checked; localStorage.setItem('splitcount-combine-couples', comb.checked ? '1' : '0'); $('#tabBody').innerHTML = renderBalancesTab(); bindTab(); });
 }
@@ -1605,13 +1610,22 @@ function renderBalancesTab() {
     const myUnit = unitOf(d.meId);
     const isMine = (t) => t.from === myUnit || t.to === myUnit;
     const couples = hasCouples();
-    const myBal = bal[myUnit] || 0;
-    const iOwe = txs.filter((t) => t.from === myUnit);
-    const owedMe = txs.filter((t) => t.to === myUnit);
+    const inCouple = myUnit.includes('+');
+    const partner = inCouple ? unitMembers(myUnit).find((m) => m.id !== d.meId) : null;
+    // "Just me": my own share, worked out as if couples were not combined.
+    const justMe = inCouple && S.myView === 'me';
+    let cardUnit = myUnit, myBal = bal[myUnit] || 0, cardTxs = txs;
+    if (justMe) {
+        const saved = S.combine; S.combine = false;
+        try { cardUnit = d.meId; myBal = computeBalances()[d.meId] || 0; cardTxs = settlePlan(); } finally { S.combine = saved; }
+    }
+    const iOwe = cardTxs.filter((t) => t.from === cardUnit);
+    const owedMe = cardTxs.filter((t) => t.to === cardUnit);
     const others = txs.filter((t) => !isMine(t));
     const nOwed = units.filter((u) => (bal[u] || 0) > 0).length; const nOwe = units.filter((u) => (bal[u] || 0) < 0).length;
+    const who = inCouple && !justMe ? `You & ${partner.name}` : 'You';
     const youRow = (t) => {
-        const pay = t.from === myUnit; const other = pay ? t.to : t.from;
+        const pay = t.from === cardUnit; const other = pay ? t.to : t.from;
         return `<div class="yb-row">${unitAv(other, 40)}
             <span class="yb-tx"><strong>${pay ? `Pay ${esc(unitName(other, { cap: false }))}` : `${esc(unitName(other))} ${other.includes('+') ? 'owe' : 'owes'} you`}</strong><span class="num ${pay ? 'neg' : 'pos'}">${money(t.amount, cur)}</span></span>
             ${pay ? `<button type="button" class="btn btn-primary btn-sm" data-act="mark-paid" data-from="${esc(unitRep(t.from))}" data-to="${esc(unitRep(t.to))}" data-amt="${t.amount}">${icon('check')}Pay</button>`
@@ -1622,9 +1636,14 @@ function renderBalancesTab() {
     <section class="yb-card ${myBal > 0 ? 'is-pos' : myBal < 0 ? 'is-neg' : 'is-zero'}">
         <div class="yb-head">
             <span class="yb-ic">${icon(myBal > 0 ? 'up' : myBal < 0 ? 'down' : 'check')}</span>
-            <div style="min-width:0"><div class="yb-l">${myBal > 0 ? 'You are owed' : myBal < 0 ? 'You owe' : 'Your balance'}</div><div class="yb-amt num">${myBal ? money(myBal, cur, { abs: true }) : 'All settled up'}</div></div>
+            <div style="min-width:0"><div class="yb-l">${myBal > 0 ? `${esc(who)} are owed` : myBal < 0 ? `${esc(who)} owe` : inCouple && !justMe ? `Balance for ${esc(who)}` : 'Your balance'}</div><div class="yb-amt num">${myBal ? money(myBal, cur, { abs: true }) : 'All settled up'}</div></div>
         </div>
-        ${iOwe.length || owedMe.length ? `<div class="yb-list">${[...iOwe, ...owedMe].map(youRow).join('')}</div>` : `<p class="yb-empty">${txs.length ? 'You have nothing to pay or collect.' : 'Nobody in this group owes anything.'}</p>`}
+        ${inCouple ? `<div class="segmented yb-view" role="group" aria-label="Show balance for">
+            <button type="button" data-my-view="unit" aria-pressed="${!justMe}">${icon('heart')}You & ${esc(partner.name)}</button>
+            <button type="button" data-my-view="me" aria-pressed="${justMe}">Just me</button>
+        </div>` : ''}
+        ${iOwe.length || owedMe.length ? `<div class="yb-list">${[...iOwe, ...owedMe].map(youRow).join('')}</div>` : `<p class="yb-empty">${cardTxs.length ? 'You have nothing to pay or collect.' : 'Nobody in this group owes anything.'}</p>`}
+        ${justMe ? `<p class="yb-note">Only your own share. ${esc(partner.name)}'s share is not included.</p>` : ''}
     </section>
     <div class="section-head"><h2>Everyone</h2><span class="bal-sum">${nOwed ? `<span class="pos">${nOwed} owed</span>` : ''}${nOwe ? `<span class="neg">${nOwe} owe${nOwe === 1 ? 's' : ''}</span>` : ''}</span></div>
     <div class="card bal-list ${units.some((u) => u.includes('+')) ? 'has-couples' : ''}">

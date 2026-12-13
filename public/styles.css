@@ -1767,6 +1767,10 @@ svg.i { width: 18px; height: 18px; flex-shrink: 0; }
 .yb-row .btn { height: 40px; padding: 0 16px; flex: none; }
 .yb-acts { display: flex; align-items: center; gap: 4px; flex: none; }
 .yb-empty { margin-top: 10px; color: var(--muted); font-size: 14px; }
+.yb-view { display: flex; margin-top: 14px; width: 100%; }
+.yb-view button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yb-view svg { width: 14px; height: 14px; color: #E11D48; flex: none; }
+.yb-note { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
 .bal-sum { display: flex; gap: 6px; }
 .bal-sum span { font-size: 12px; font-weight: 750; padding: 3px 9px; border-radius: 99px; background: var(--surface-3); color: var(--muted); }
 .bal-sum .pos { background: var(--pos-soft); color: var(--pos); }
